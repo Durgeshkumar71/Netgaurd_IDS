@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetGuard IDS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@300;400;500;600&family=Barlow+Condensed:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg0:   #080c10;
+    --bg1:   #0d1117;
+    --bg2:   #111820;
+    --bg3:   #16202c;
+    --line:  #1e2d3d;
+    --dim:   #2a3f54;
+    --muted: #4a6580;
+    --text:  #c9d8e8;
+    --bright:#e8f4ff;
+    --cyan:  #00c8ff;
+    --green: #00e676;
+    --amber: #ffb300;
+    --orange:#ff6d00;
+    --red:   #ff1744;
+    --purple:#ce93d8;
+    --mono:  'Share Tech Mono', monospace;
+    --sans:  'Barlow', sans-serif;
+    --cond:  'Barlow Condensed', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg0);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.03) 2px,
+      rgba(0,0,0,0.03) 4px
+    );
+    pointer-events: none;
+    z-index: 1000;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 28px;
+    height: 56px;
+    background: var(--bg1);
+    border-bottom: 1px solid var(--line);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .logo-icon {
+    width: 32px; height: 32px;
+    border: 1.5px solid var(--cyan);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    position: relative;
+    overflow: hidden;
+  }
+  .logo-icon::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(0,200,255,0.15), transparent);
+  }
+  .logo-icon svg { width: 18px; height: 18px; stroke: var(--cyan); fill: none; }
+
+  .logo-name {
+    font-family: var(--cond);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--bright);
+    text-transform: uppercase;
+  }
+  .logo-sub {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--cyan);
+    letter-spacing: 0.2em;
+    opacity: 0.7;
+    display: block;
+    line-height: 1;
+    margin-top: 2px;
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+
+  .status-dot {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+  }
+  .dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 6px var(--green);
+    animation: pulse-dot 2s ease-in-out infinite;
+  }
+  @keyframes pulse-dot {
+    0%,100% { opacity: 1; box-shadow: 0 0 6px var(--green); }
+    50%      { opacity: 0.6; box-shadow: 0 0 12px var(--green); }
+  }
+
+  #clock {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+  }
+
+  /* ── GRID LAYOUT ── */
+  .grid {
+    display: grid;
+    grid-template-columns: 260px 1fr;
+    grid-template-rows: auto 1fr;
+    gap: 1px;
+    background: var(--line);
+    min-height: calc(100vh - 56px);
+  }
+
+  /* ── STAT CARDS (top row full width) ── */
+  .stat-row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1px;
+    background: var(--line);
+  }
+
+  .stat-card {
+    background: var(--bg1);
+    padding: 20px 24px;
+    position: relative;
+    overflow: hidden;
+  }
+  .stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+  .stat-card.c-cyan::before   { background: var(--cyan); }
+  .stat-card.c-red::before    { background: var(--red); }
+  .stat-card.c-amber::before  { background: var(--amber); }
+  .stat-card.c-green::before  { background: var(--green); }
+
+  .stat-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+  .stat-value {
+    font-family: var(--cond);
+    font-size: 42px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--bright);
+    transition: color 0.3s;
+  }
+  .stat-card.c-cyan  .stat-value { color: var(--cyan); }
+  .stat-card.c-red   .stat-value { color: var(--red); }
+  .stat-card.c-amber .stat-value { color: var(--amber); }
+  .stat-card.c-green .stat-value { color: var(--green); }
+
+  .stat-sub {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  /* ── SIDEBAR ── */
+  .sidebar {
+    background: var(--bg1);
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .panel {
+    background: var(--bg2);
+    padding: 18px 20px;
+  }
+  .panel-title {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .panel-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+  }
+
+  /* Breakdown bars */
+  .breakdown-item {
+    margin-bottom: 13px;
+  }
+  .breakdown-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 5px;
+  }
+  .breakdown-name {
+    font-family: var(--cond);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text);
+  }
+  .breakdown-count {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .bar-track {
+    height: 4px;
+    background: var(--bg3);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.6s cubic-bezier(0.4,0,0.2,1);
+  }
+  .bar-dos    { background: var(--red); }
+  .bar-probe  { background: var(--amber); }
+  .bar-r2l    { background: var(--orange); }
+  .bar-u2r    { background: var(--purple); }
+  .bar-normal { background: var(--green); }
+
+  /* Timeline mini chart */
+  #timeline-canvas {
+    width: 100%;
+    height: 80px;
+    display: block;
+  }
+
+  /* ── MAIN PANEL ── */
+  .main {
+    background: var(--bg1);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .table-header {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .table-title {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+  .live-badge {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--green);
+    letter-spacing: 0.1em;
+  }
+  .live-badge .dot { width: 6px; height: 6px; }
+
+  /* Alert table */
+  .table-wrap {
+    flex: 1;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--dim) transparent;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  thead {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--bg2);
+  }
+  thead th {
+    padding: 9px 14px;
+    text-align: left;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  tbody tr {
+    border-bottom: 1px solid rgba(30,45,61,0.5);
+    transition: background 0.15s;
+    animation: row-in 0.3s ease-out;
+  }
+  @keyframes row-in {
+    from { opacity: 0; transform: translateX(-6px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+  tbody tr:hover { background: var(--bg3); }
+
+  td {
+    padding: 10px 14px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .td-time   { font-family: var(--mono); color: var(--muted); font-size: 11px; }
+  .td-ip     { font-family: var(--mono); color: var(--text); font-size: 11px; }
+  .td-proto  { font-family: var(--mono); color: var(--dim); font-size: 11px; }
+  .td-conf   { font-family: var(--mono); font-size: 11px; }
+
+  /* Severity badges */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 3px;
+    font-family: var(--cond);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    border: 1px solid transparent;
+  }
+  .badge-dot { width: 5px; height: 5px; border-radius: 50%; }
+
+  .badge-red    { color: var(--red);    background: rgba(255,23,68,0.1);  border-color: rgba(255,23,68,0.3); }
+  .badge-amber  { color: var(--amber);  background: rgba(255,179,0,0.1);  border-color: rgba(255,179,0,0.3); }
+  .badge-orange { color: var(--orange); background: rgba(255,109,0,0.1);  border-color: rgba(255,109,0,0.3); }
+  .badge-purple { color: var(--purple); background: rgba(206,147,216,0.1);border-color: rgba(206,147,216,0.3);}
+  .badge-green  { color: var(--green);  background: rgba(0,230,118,0.08); border-color: rgba(0,230,118,0.2); }
+
+  /* ── FOOTER STATUS BAR ── */
+  .status-bar {
+    grid-column: 1 / -1;
+    background: var(--bg1);
+    border-top: 1px solid var(--line);
+    padding: 7px 24px;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+  }
+  .status-item { display: flex; align-items: center; gap: 6px; }
+  .status-item span.val { color: var(--cyan); }
+</style>
+</head>
+<body>
+
+<!-- ── HEADER ── -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24" stroke-width="1.5"><path d="M12 2L3 7v5c0 5.25 3.75 10.15 9 11.35C17.25 22.15 21 17.25 21 12V7L12 2z"/></svg>
+    </div>
+    <div>
+      <span class="logo-name">NetGuard</span>
+      <span class="logo-sub">INTRUSION DETECTION SYSTEM</span>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="status-dot">
+      <div class="dot"></div>
+      MONITORING ACTIVE
+    </div>
+    <div id="clock">00:00:00</div>
+  </div>
+</header>
+
+<!-- ── MAIN GRID ── -->
+<div class="grid">
+
+  <!-- STAT ROW -->
+  <div class="stat-row">
+    <div class="stat-card c-cyan">
+      <div class="stat-label">Total packets</div>
+      <div class="stat-value" id="stat-total">0</div>
+      <div class="stat-sub">analyzed today</div>
+    </div>
+    <div class="stat-card c-red">
+      <div class="stat-label">Threats detected</div>
+      <div class="stat-value" id="stat-threats">0</div>
+      <div class="stat-sub">flagged as malicious</div>
+    </div>
+    <div class="stat-card c-amber">
+      <div class="stat-label">Threat rate</div>
+      <div class="stat-value" id="stat-rate">0%</div>
+      <div class="stat-sub">of all traffic</div>
+    </div>
+    <div class="stat-card c-green">
+      <div class="stat-label">Model confidence</div>
+      <div class="stat-value" id="stat-conf">—</div>
+      <div class="stat-sub">avg last 10 alerts</div>
+    </div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+
+    <div class="panel">
+      <div class="panel-title">Attack breakdown</div>
+      <div id="breakdown-list"></div>
+    </div>
+
+    <div class="panel" style="flex:1">
+      <div class="panel-title">Activity (10 min)</div>
+      <canvas id="timeline-canvas"></canvas>
+    </div>
+
+  </aside>
+
+  <!-- ALERT TABLE -->
+  <main class="main">
+    <div class="table-header">
+      <span class="table-title">Live alert feed</span>
+      <span class="live-badge"><span class="dot"></span>LIVE</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Time</th>
+            <th>Source IP</th>
+            <th>Dest IP</th>
+            <th>Port</th>
+            <th>Proto</th>
+            <th>Attack type</th>
+            <th>Confidence</th>
+          </tr>
+        </thead>
+        <tbody id="alert-tbody"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <!-- FOOTER STATUS BAR -->
+  <div class="status-bar">
+    <div class="status-item">ENGINE <span class="val">RANDOM FOREST + XGBOOST</span></div>
+    <div class="status-item">DATASET <span class="val">NSL-KDD</span></div>
+    <div class="status-item">INTERFACE <span class="val" id="stat-iface">eth0</span></div>
+    <div class="status-item">REFRESH <span class="val">2s</span></div>
+    <div class="status-item" style="margin-left:auto">
+      NetGuard IDS v1.0 — 24BSCYS045
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── Clock ──
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    now.toTimeString().slice(0,8);
+}
+updateClock();
+setInterval(updateClock, 1000);
+
+// ── Color map ──
+const COLOR_MAP = {
+  red:'red', amber:'amber', orange:'orange', purple:'purple', green:'green'
+};
+const TYPE_COLOR = {
+  dos:'red', probe:'amber', r2l:'orange', u2r:'purple', normal:'green'
+};
+
+// ── Render alert table ──
+function renderAlerts(alerts) {
+  const tbody = document.getElementById('alert-tbody');
+  const rows = alerts.slice(0, 40).map(a => {
+    const cls = TYPE_COLOR[a.attack_type] || 'green';
+    const confColor = a.confidence >= 0.9 ? 'var(--red)'
+                    : a.confidence >= 0.8 ? 'var(--amber)'
+                    : 'var(--green)';
+    return `<tr>
+      <td class="td-time">${String(a.id).padStart(4,'0')}</td>
+      <td class="td-time">${a.timestamp}</td>
+      <td class="td-ip">${a.src_ip}</td>
+      <td class="td-ip">${a.dst_ip}</td>
+      <td class="td-proto">${a.port}</td>
+      <td class="td-proto">${a.protocol}</td>
+      <td>
+        <span class="badge badge-${cls}">
+          <span class="badge-dot" style="background:var(--${cls})"></span>
+          ${a.label}
+        </span>
+      </td>
+      <td class="td-conf" style="color:${confColor}">${Math.round(a.confidence*100)}%</td>
+    </tr>`;
+  }).join('');
+  tbody.innerHTML = rows;
+
+  // Avg confidence
+  if (alerts.length > 0) {
+    const recent = alerts.slice(0,10);
+    const avg = recent.reduce((s,a) => s + a.confidence, 0) / recent.length;
+    document.getElementById('stat-conf').textContent = Math.round(avg*100) + '%';
+  }
+}
+
+// ── Render breakdown bars ──
+function renderBreakdown(breakdown, total) {
+  const list = document.getElementById('breakdown-list');
+  const maxCount = Math.max(...breakdown.map(b => b.count), 1);
+  list.innerHTML = breakdown.map(b => `
+    <div class="breakdown-item">
+      <div class="breakdown-header">
+        <span class="breakdown-name">${b.type}</span>
+        <span class="breakdown-count">${b.count} &nbsp;${b.percent}%</span>
+      </div>
+      <div class="bar-track">
+        <div class="bar-fill bar-${b.type}"
+             style="width:${(b.count/maxCount)*100}%"></div>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ── Timeline mini chart (canvas) ──
+let tlData = [];
+function drawTimeline(data) {
+  tlData = data;
+  const canvas = document.getElementById('timeline-canvas');
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.offsetWidth, H = 80;
+  canvas.width  = W * dpr;
+  canvas.height = H * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0,0,W,H);
+
+  const maxVal = Math.max(...data.map(d => d.threats + d.normal), 1);
+  const n = data.length;
+  const slotW = W / n;
+
+  // Draw normal bars (background)
+  data.forEach((d,i) => {
+    const bh = (d.normal / maxVal) * (H - 20);
+    ctx.fillStyle = 'rgba(0,230,118,0.12)';
+    ctx.fillRect(i*slotW + 2, H - bh - 10, slotW - 4, bh);
+  });
+
+  // Draw threat bars (foreground)
+  data.forEach((d,i) => {
+    if (d.threats === 0) return;
+    const bh = (d.threats / maxVal) * (H - 20);
+    ctx.fillStyle = 'rgba(255,23,68,0.7)';
+    ctx.fillRect(i*slotW + 2, H - bh - 10, slotW - 4, bh);
+  });
+
+  // X axis labels
+  ctx.fillStyle = 'rgba(74,101,128,0.8)';
+  ctx.font = `${9 * dpr / dpr}px 'Share Tech Mono'`;
+  ctx.textAlign = 'center';
+  [0, Math.floor(n/2), n-1].forEach(i => {
+    ctx.fillText(data[i].time, i*slotW + slotW/2, H - 1);
+  });
+}
+
+// ── Fetch & update ──
+async function fetchAll() {
+  try {
+    const [aRes, sRes, tRes] = await Promise.all([
+      fetch('/api/alerts'),
+      fetch('/api/stats'),
+      fetch('/api/timeline'),
+    ]);
+    const alerts    = await aRes.json();
+    const stats     = await sRes.json();
+    const timeline  = await tRes.json();
+
+    // Update stat cards
+    document.getElementById('stat-total').textContent   = stats.total.toLocaleString();
+    document.getElementById('stat-threats').textContent = stats.threats.toLocaleString();
+    const rate = stats.total > 0 ? Math.round(stats.threats/stats.total*100) : 0;
+    document.getElementById('stat-rate').textContent = rate + '%';
+
+    renderAlerts(alerts);
+    renderBreakdown(stats.breakdown, stats.total);
+    drawTimeline(timeline);
+
+  } catch (e) {
+    console.warn('Fetch error:', e);
+  }
+}
+
+// Initial + polling
+fetchAll();
+setInterval(fetchAll, 2000);
+
+// Redraw timeline on resize
+window.addEventListener('resize', () => {
+  if (tlData.length) drawTimeline(tlData);
+});
+</script>
+</body>
+</html>
