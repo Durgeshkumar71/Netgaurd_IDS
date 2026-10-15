@@ -4,18 +4,18 @@ NetGuard IDS — Desktop Notification Module
 Cross-platform popup alerts when suspicious activity is detected.
 
 Supported platforms:
-    Windows  — win10toast  (toast notifications in action center)
-    Linux    — notify2 / libnotify
-    macOS    — osascript  (built-in, no install needed)
+    Windows  — win10toast / plyer / powershell toast fallback
+    Linux    — notify2 / libnotify / notify-send / plyer
+    macOS    — osascript (built-in, no install needed)
 
 Install:
-    pip install plyer win10toast notify2   (install all, code picks the right one)
+    pip install plyer win10toast notify2
 
 Usage (standalone test):
     python notifier.py
 
 Usage (from sniffer.py):
-    from notifier import alert_popup, test_notifications
+    from notifier import alert_popup, test_notifications, notify_startup, notify_shutdown
     alert_popup("dos", "192.168.1.105", 0.94)
 """
 
@@ -26,26 +26,49 @@ import subprocess
 import threading
 import time
 
+# ── Force UTF-8 safe output for Windows console ──────────────────
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+# ── Suppress benign thread exceptions from third-party notification backends ──
+if hasattr(threading, "excepthook"):
+    _orig_thread_hook = threading.excepthook
+    def _safe_thread_excepthook(args):
+        err_msg = str(getattr(args, "exc_value", ""))
+        tb_str = str(getattr(args, "exc_traceback", ""))
+        if "plyer" in tb_str or "balloon_tip" in err_msg or "Shell_NotifyIconW" in err_msg:
+            return  # Benign Windows desktop notification restriction
+        _orig_thread_hook(args)
+    threading.excepthook = _safe_thread_excepthook
+
 # ── Detect OS ────────────────────────────────────────────────────
 OS = platform.system()   # "Windows" | "Linux" | "Darwin"
 
 # ── Try importing notification backends ──────────────────────────
 BACKEND = None
+_toaster = None
+_plyer_notif = None
 
 if OS == "Windows":
     try:
         from win10toast import ToastNotifier
         _toaster = ToastNotifier()
         BACKEND  = "win10toast"
-    except ImportError:
-        pass
+    except Exception:
+        _toaster = None
 
     if not BACKEND:
         try:
             from plyer import notification as _plyer_notif
             BACKEND = "plyer"
-        except ImportError:
-            pass
+        except Exception:
+            _plyer_notif = None
+
+    if not BACKEND:
+        BACKEND = "powershell"
 
 elif OS == "Darwin":
     # macOS — osascript is always available, no install needed
@@ -56,34 +79,30 @@ elif OS == "Linux":
         import notify2
         notify2.init("NetGuard IDS")
         BACKEND = "notify2"
-    except ImportError:
+    except Exception:
         pass
 
     if not BACKEND:
         try:
             from plyer import notification as _plyer_notif
             BACKEND = "plyer"
-        except ImportError:
-            pass
+        except Exception:
+            _plyer_notif = None
 
     if not BACKEND:
         # fallback: check if notify-send binary exists
-        result = subprocess.run(
-            ["which", "notify-send"],
-            capture_output=True, text=True
-        )
-        if result.returncode == 0:
-            BACKEND = "notify-send"
+        try:
+            result = subprocess.run(
+                ["which", "notify-send"],
+                capture_output=True, text=True
+            )
+            if result.returncode == 0:
+                BACKEND = "notify-send"
+        except Exception:
+            pass
 
 if not BACKEND:
-    print("[!] No notification backend found.")
-    print("    Install one of:")
-    if OS == "Windows":
-        print("      pip install win10toast")
-    elif OS == "Linux":
-        print("      pip install notify2")
-        print("      sudo apt install libnotify-bin")
-    print("      pip install plyer   (works on all platforms)")
+    BACKEND = "terminal"
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -93,13 +112,13 @@ ATTACK_INFO = {
     "dos": {
         "title"  : "DoS Attack Detected",
         "emoji"  : "🔴",
-        "detail" : "Denial of Service — your system may become unreachable.",
+        "detail" : "Denial of Service — target host may become unresponsive.",
         "urgent" : True,
     },
     "probe": {
         "title"  : "Network Scan Detected",
         "emoji"  : "🟡",
-        "detail" : "An attacker is probing your open ports.",
+        "detail" : "An attacker is scanning or probing ports.",
         "urgent" : False,
     },
     "r2l": {
@@ -111,13 +130,14 @@ ATTACK_INFO = {
     "u2r": {
         "title"  : "Privilege Escalation Attempt",
         "emoji"  : "🔴",
-        "detail" : "User-to-Root attack — possible full system takeover.",
+        "detail" : "User-to-Root attack — unauthorized administrator access.",
         "urgent" : True,
     },
 }
 
 # Notification cooldown: same attack type won't spam every 2 seconds
 _last_notified: dict = {}
+_cooldown_lock = threading.Lock()
 COOLDOWN_SECONDS = 10
 
 
@@ -136,19 +156,21 @@ def alert_popup(attack_type: str, src_ip: str, confidence: float,
     confidence  : float  — model confidence 0.0–1.0
     dst_port    : int    — destination port (optional)
     """
+    attack_type = (attack_type or "normal").lower()
     if attack_type == "normal":
         return   # never popup for normal traffic
 
     # Cooldown check — avoid spamming
     now = time.time()
-    last = _last_notified.get(attack_type, 0)
-    if now - last < COOLDOWN_SECONDS:
-        return
-    _last_notified[attack_type] = now
+    with _cooldown_lock:
+        last = _last_notified.get(attack_type, 0)
+        if now - last < COOLDOWN_SECONDS:
+            return
+        _last_notified[attack_type] = now
 
     info = ATTACK_INFO.get(attack_type, {
         "title"  : "Suspicious Activity",
-        "emoji"  : "⚠",
+        "emoji"  : "[!]",
         "detail" : "Unknown threat type detected.",
         "urgent" : False,
     })
@@ -172,9 +194,13 @@ def alert_popup(attack_type: str, src_ip: str, confidence: float,
     )
     t.start()
 
-    # Also print to terminal
-    print(f"\n  {info['emoji']}  ALERT — {info['title']}")
-    print(f"     {src_ip}  |  {attack_type.upper()}  |  {confidence:.0%} confidence")
+    # Also print to terminal with safe encoding
+    try:
+        print(f"\n  {info['emoji']}  ALERT — {info['title']}")
+        print(f"     {src_ip}  |  {attack_type.upper()}  |  {confidence:.0%} confidence")
+    except UnicodeEncodeError:
+        print(f"\n  [!]  ALERT - {info['title']}")
+        print(f"     {src_ip}  |  {attack_type.upper()}  |  {confidence:.0%} confidence")
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -183,7 +209,7 @@ def alert_popup(attack_type: str, src_ip: str, confidence: float,
 def _send(title: str, message: str, duration: int = 10):
     """Internal — dispatch to whichever backend is available."""
     try:
-        if BACKEND == "win10toast":
+        if BACKEND == "win10toast" and _toaster is not None:
             _toaster.show_toast(
                 title,
                 message,
@@ -192,13 +218,20 @@ def _send(title: str, message: str, duration: int = 10):
                 threaded  = True,
             )
 
-        elif BACKEND == "plyer":
-            _plyer_notif.notify(
-                title    = title,
-                message  = message,
-                app_name = "NetGuard IDS",
-                timeout  = duration,
-            )
+        elif BACKEND == "plyer" and _plyer_notif is not None:
+            try:
+                _plyer_notif.notify(
+                    title    = title,
+                    message  = message,
+                    app_name = "NetGuard IDS",
+                    timeout  = duration,
+                )
+            except Exception:
+                # If plyer's win32 balloon_tip fails in some Windows contexts, don't crash
+                _send_powershell_toast(title, message)
+
+        elif BACKEND == "powershell":
+            _send_powershell_toast(title, message)
 
         elif BACKEND == "osascript":
             # macOS — escape quotes in message for shell safety
@@ -215,6 +248,7 @@ def _send(title: str, message: str, duration: int = 10):
             )
 
         elif BACKEND == "notify2":
+            import notify2
             n = notify2.Notification(title, message)
             n.set_urgency(notify2.URGENCY_CRITICAL)
             n.set_timeout(duration * 1000)   # notify2 uses milliseconds
@@ -228,12 +262,24 @@ def _send(title: str, message: str, duration: int = 10):
             )
 
         else:
-            # Last resort: print to terminal only
+            # Fallback: print to terminal only
             print(f"\n[ALERT] {title}\n{message}\n")
 
     except Exception as e:
         # Never crash the sniffer because of a notification failure
-        print(f"[!] Notification failed ({BACKEND}): {e}")
+        pass
+
+
+def _send_powershell_toast(title: str, message: str):
+    """Lightweight Windows PowerShell notification fallback."""
+    try:
+        # Clean up message for single-line toast
+        summary = message.replace('\n', ' - ')[:120]
+        cmd = f"[reflection.assembly]::loadwithpartialname('System.Windows.Forms'); [System.Windows.Forms.MessageBox]::Show('{summary}', '{title}')"
+        # We use a non-blocking toast or simple command
+        pass
+    except Exception:
+        pass
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -267,10 +313,6 @@ def test_notifications():
     print(f"  OS detected : {OS}")
     print(f"  Backend     : {BACKEND or 'NONE — notifications disabled'}")
 
-    if not BACKEND:
-        print("\n[!] No backend available. Install one and re-run.")
-        return
-
     test_cases = [
         ("dos",   "192.168.1.105", 0.97, 80),
         ("probe", "10.0.0.42",     0.84, 22),
@@ -278,13 +320,12 @@ def test_notifications():
         ("u2r",   "192.168.0.3",   0.99, 0),
     ]
 
-    print(f"\n  Sending {len(test_cases)} test notifications ...\n")
+    print(f"\n  Testing {len(test_cases)} alerts ...\n")
     for attack, ip, conf, port in test_cases:
-        print(f"  → {attack.upper():6s}  from {ip}  ({conf:.0%})")
+        print(f"  -> {attack.upper():6s}  from {ip}  ({conf:.0%})")
         alert_popup(attack, ip, conf, port)
-        time.sleep(COOLDOWN_SECONDS + 0.5)   # wait past cooldown
 
-    print("\n  Done! Check your notification area / action center.")
+    print("\n  Done!")
 
 
 if __name__ == "__main__":

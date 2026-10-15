@@ -1,32 +1,53 @@
 """
-NetGuard IDS — Live Packet Sniffer
-=====================================
-Captures real network traffic, extracts features,
-runs them through the trained ML model, and pushes
-alerts to the Flask dashboard + desktop notifications.
+NetGuard IDS — Live Packet Sniffer & ML Classifier
+====================================================
+Captures real network traffic, aggregates packets into flows,
+extracts NSL-KDD compatible features, runs inference through
+the trained ML model, and pushes live alerts to:
+  1. The Flask SOC Dashboard (/api/ingest)
+  2. The Desktop Notification engine (notifier.py)
 
 Requirements:
-    pip install scapy joblib numpy scikit-learn plyer
+    pip install scapy joblib numpy scikit-learn requests
 
-Windows users: Also install Npcap from https://npcap.com
-Linux users:   Run with sudo  →  sudo python sniffer.py
-macOS users:   Run with sudo  →  sudo python sniffer.py
+Windows: Install Npcap from https://npcap.com (Run as Administrator)
+Linux/macOS: Run with sudo -> sudo python sniffer.py
 
-Run AFTER training the model:
-    python train_model.py   (first time only)
-    python app.py           (in one terminal)
-    python sniffer.py       (in another terminal)
+CLI Usage:
+    python sniffer.py                          # interactive default
+    python sniffer.py --headless               # run immediately
+    python sniffer.py --threshold 0.70         # higher confidence filter
+    python sniffer.py --simulate               # offline packet generation & ML test
 """
 
 import os
+import sys
 import time
+import argparse
 import threading
 import warnings
 import numpy as np
 import joblib
 import requests
 
+# ── Force UTF-8 safe output for Windows console ──────────────────
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 warnings.filterwarnings("ignore")
+
+# ── Import notification engine ───────────────────────────────────
+try:
+    from notifier import alert_popup, notify_startup, notify_shutdown
+    NOTIFIER_AVAILABLE = True
+except ImportError:
+    NOTIFIER_AVAILABLE = False
+    def alert_popup(*args, **kwargs): pass
+    def notify_startup(): pass
+    def notify_shutdown(*args, **kwargs): pass
 
 # ── Check scapy ──────────────────────────────────────────────────
 try:
@@ -35,209 +56,190 @@ try:
     SCAPY_OK = True
 except ImportError:
     SCAPY_OK = False
-    print("[!] scapy not installed.")
-    print("    Run: pip install scapy")
-    raise SystemExit(1)
-
-# ── Desktop notifications (optional) ─────────────────────────────
-try:
-    from plyer import notification
-    NOTIFY_OK = True
-except ImportError:
-    NOTIFY_OK = False
-    print("[!] plyer not installed — desktop popups disabled.")
-    print("    Run: pip install plyer  to enable them.")
 
 # ─────────────────────────────────────────────────────────────────
-#  CONFIG  — change these if needed
+#  DEFAULTS
 # ─────────────────────────────────────────────────────────────────
-DASHBOARD_URL  = "http://127.0.0.1:5000/api/ingest"   # Flask endpoint
-MODEL_PATH     = "model/ids_model.pkl"
-SCALER_PATH    = "model/scaler.pkl"
-ENCODER_PATH   = "model/label_encoder.pkl"
-FEATURES_PATH  = "model/feature_names.pkl"
+DEFAULT_DASHBOARD_URL = "http://127.0.0.1:5000/api/ingest"
+DEFAULT_MODEL_PATH    = "model/ids_model.pkl"
+DEFAULT_SCALER_PATH   = "model/scaler.pkl"
+DEFAULT_ENCODER_PATH  = "model/label_encoder.pkl"
+DEFAULT_FEATURES_PATH = "model/feature_names.pkl"
 
-ALERT_THRESHOLD  = 0.60    # min confidence to raise an alert
-WINDOW_SECONDS   = 2       # aggregate packets into N-second windows
-INTERFACE        = None    # None = auto-detect; or set e.g. "eth0" / "Wi-Fi"
-
-# Only popup for these attack types
+DEFAULT_ALERT_THRESHOLD = 0.60
+DEFAULT_WINDOW_SECONDS  = 2.0
 POPUP_TYPES = {"dos", "probe", "r2l", "u2r"}
+
 
 # ─────────────────────────────────────────────────────────────────
 #  LOAD MODEL ARTIFACTS
 # ─────────────────────────────────────────────────────────────────
-def load_model():
-    for path in [MODEL_PATH, SCALER_PATH, ENCODER_PATH, FEATURES_PATH]:
+def load_model(model_path=DEFAULT_MODEL_PATH,
+               scaler_path=DEFAULT_SCALER_PATH,
+               encoder_path=DEFAULT_ENCODER_PATH,
+               features_path=DEFAULT_FEATURES_PATH):
+    """Load serialized ML model, scaler, label encoder, and feature names."""
+    for path in [model_path, scaler_path, encoder_path, features_path]:
         if not os.path.exists(path):
-            print(f"\n[ERROR] File not found: {path}")
-            print("  Run  python train_model.py  first to generate model files.")
-            raise SystemExit(1)
+            raise FileNotFoundError(
+                f"Model artifact not found: {path}. Run 'python train_model.py' first."
+            )
 
-    model         = joblib.load(MODEL_PATH)
-    scaler        = joblib.load(SCALER_PATH)
-    label_encoder = joblib.load(ENCODER_PATH)
-    feature_names = joblib.load(FEATURES_PATH)
+    model         = joblib.load(model_path)
+    scaler        = joblib.load(scaler_path)
+    label_encoder = joblib.load(encoder_path)
+    feature_names = joblib.load(features_path)
 
-    print(f"[+] Model loaded   : {MODEL_PATH}")
-    print(f"[+] Classes        : {list(label_encoder.classes_)}")
-    print(f"[+] Feature count  : {len(feature_names)}")
+    print(f"[+] Model loaded      : {model_path}")
+    print(f"[+] Classes           : {list(label_encoder.classes_)}")
+    print(f"[+] Feature count     : {len(feature_names)}")
     return model, scaler, label_encoder, feature_names
 
 
 # ─────────────────────────────────────────────────────────────────
 #  FLOW TRACKER
-#  Groups raw packets into per-flow statistics matching
-#  the NSL-KDD feature set so the model can classify them.
 # ─────────────────────────────────────────────────────────────────
 class FlowTracker:
     """
-    Maintains a sliding window of packets and computes
-    connection-level features when a window closes.
+    Maintains a sliding buffer of packet metadata and calculates
+    NSL-KDD compatible flow features when flushed.
     """
 
-    def __init__(self, window=WINDOW_SECONDS):
+    def __init__(self, window=DEFAULT_WINDOW_SECONDS):
         self.window   = window
-        self.packets  = []         # raw packet metadata
+        self.packets  = []
         self.lock     = threading.Lock()
+        self.total_captured = 0
 
     def add(self, pkt_meta: dict):
         with self.lock:
             self.packets.append(pkt_meta)
+            self.total_captured += 1
 
     def flush(self) -> list:
-        """Return all packets collected so far and reset."""
+        """Return all packets collected in the current window and clear buffer."""
         with self.lock:
             data = list(self.packets)
             self.packets.clear()
         return data
 
-    # ── Feature extraction ─────────────────────────────────────
-    def extract_features(self, pkts: list, feature_names: list) -> np.ndarray:
+    def extract_features(self, pkts: list, feature_names: list) -> tuple:
         """
-        Build one feature vector per *flow group* (same src_ip→dst_ip:port).
-        Returns shape (n_flows, n_features).
+        Build feature vectors for all flows in the packet window.
+        Returns (np.ndarray of shape (n_flows, n_features), list of flow_meta dicts).
         """
         if not pkts:
-            return np.empty((0, len(feature_names)))
+            return np.empty((0, len(feature_names)), dtype=np.float32), []
 
         # Group by (src, dst, dport, proto)
-        flows: dict = {}
+        flows = {}
         for p in pkts:
             key = (p["src"], p["dst"], p["dport"], p["proto"])
             flows.setdefault(key, []).append(p)
 
         vectors = []
+        flow_samples = []
         for (src, dst, dport, proto), flow_pkts in flows.items():
             vec = self._flow_to_vector(flow_pkts, proto, dport, feature_names)
             vectors.append(vec)
+            # Pick representative packet sample
+            sample_pkt = flow_pkts[0]
+            flow_samples.append({
+                "src_ip"  : src,
+                "dst_ip"  : dst,
+                "port"    : dport,
+                "protocol": proto.upper(),
+                "flag"    : sample_pkt.get("flags", "SF"),
+                "count"   : len(flow_pkts),
+            })
 
-        return np.array(vectors, dtype=np.float32)
+        return np.array(vectors, dtype=np.float32), flow_samples
 
     def _flow_to_vector(self, pkts, proto, dport, feature_names):
-        """Map a list of packets to a NSL-KDD-style feature vector."""
+        """Map a list of packets in a flow to an NSL-KDD feature vector."""
+        n = len(pkts)
+        duration = pkts[-1]["ts"] - pkts[0]["ts"] if n > 1 else 0.0
+        src_b = sum(p.get("size", 0) for p in pkts)
+        dst_b = 0.0
 
-        n        = len(pkts)
-        duration = pkts[-1]["ts"] - pkts[0]["ts"] if n > 1 else 0
-        src_b    = sum(p.get("size", 0) for p in pkts)
-        dst_b    = 0   # we only see outbound in most setups
+        syn_count = sum(1 for p in pkts if p.get("flags") == "S")
+        rst_count = sum(1 for p in pkts if p.get("flags") == "R")
+        rej_count = sum(1 for p in pkts if p.get("flags") == "RE")
+        serror_r  = syn_count / n if n else 0.0
+        rerror_r  = rst_count / n if n else 0.0
 
-        syn_count  = sum(1 for p in pkts if p.get("flags") == "S")
-        rst_count  = sum(1 for p in pkts if p.get("flags") == "R")
-        rej_count  = sum(1 for p in pkts if p.get("flags") == "RE")
-        serror_r   = syn_count / n if n else 0
-        rerror_r   = rst_count / n if n else 0
-
-        # One-hot protocol
-        proto_tcp  = 1.0 if proto == "tcp"  else 0.0
-        proto_udp  = 1.0 if proto == "udp"  else 0.0
-        proto_icmp = 1.0 if proto == "icmp" else 0.0
-
-        # One-hot service (port-based heuristic)
         PORT_SVC = {
             80:"http", 443:"http", 21:"ftp", 22:"ssh",
             25:"smtp", 53:"dns", 23:"telnet", 110:"pop3", 6667:"irc"
         }
         svc = PORT_SVC.get(dport, "other")
-
-        # One-hot flag
         flag_val = pkts[0].get("flags", "SF") if pkts else "SF"
 
-        # Build the base dict — zeros for everything
         feat = {name: 0.0 for name in feature_names}
-
-        # Fill known fields
         updates = {
-            "duration"         : float(duration),
-            "src_bytes"        : float(src_b),
-            "dst_bytes"        : float(dst_b),
-            "land"             : 1.0 if pkts[0].get("src") == pkts[0].get("dst") else 0.0,
-            "wrong_fragment"   : 0.0,
-            "urgent"           : 0.0,
-            "count"            : float(n),
-            "srv_count"        : float(n),
-            "serror_rate"      : serror_r,
-            "srv_serror_rate"  : serror_r,
-            "rerror_rate"      : rerror_r,
-            "srv_rerror_rate"  : rerror_r,
-            "same_srv_rate"    : 1.0,
-            "diff_srv_rate"    : 0.0,
-            "dst_host_count"   : float(min(n * 3, 255)),
-            "dst_host_srv_count": float(min(n * 2, 255)),
+            "duration"            : float(duration),
+            "src_bytes"           : float(src_b),
+            "dst_bytes"           : float(dst_b),
+            "land"                : 1.0 if pkts[0].get("src") == pkts[0].get("dst") else 0.0,
+            "wrong_fragment"      : 0.0,
+            "urgent"              : 0.0,
+            "count"               : float(n),
+            "srv_count"           : float(n),
+            "serror_rate"         : serror_r,
+            "srv_serror_rate"     : serror_r,
+            "rerror_rate"         : rerror_r,
+            "srv_rerror_rate"     : rerror_r,
+            "same_srv_rate"       : 1.0,
+            "diff_srv_rate"       : 0.0,
+            "dst_host_count"      : float(min(n * 3, 255)),
+            "dst_host_srv_count"  : float(min(n * 2, 255)),
             "dst_host_serror_rate": serror_r,
             "dst_host_rerror_rate": rerror_r,
         }
 
-        # One-hot protocol columns
-        for col in [f"protocol_type_{p}" for p in ["tcp","udp","icmp"]]:
-            if col in feat:
-                feat[col] = 0.0
-        if f"protocol_type_{proto}" in feat:
-            feat[f"protocol_type_{proto}"] = 1.0
+        # One-hot protocol
+        if f"protocol_type_{proto.lower()}" in feat:
+            feat[f"protocol_type_{proto.lower()}"] = 1.0
 
         # One-hot service
-        svc_col = f"service_{svc}"
-        if svc_col in feat:
-            feat[svc_col] = 1.0
+        if f"service_{svc}" in feat:
+            feat[f"service_{svc}"] = 1.0
 
         # One-hot flag
-        flag_col = f"flag_{flag_val}"
-        if flag_col in feat:
-            feat[flag_col] = 1.0
+        if f"flag_{flag_val}" in feat:
+            feat[f"flag_{flag_val}"] = 1.0
 
         feat.update({k: v for k, v in updates.items() if k in feat})
-
         return [feat[name] for name in feature_names]
 
 
 # ─────────────────────────────────────────────────────────────────
-#  PACKET CALLBACK  (called by scapy for every captured packet)
+#  PACKET CALLBACK
 # ─────────────────────────────────────────────────────────────────
 tracker = FlowTracker()
 
 def packet_callback(pkt):
-    """Extract basic metadata and hand off to the flow tracker."""
+    """Extract Layer-3/4 packet metadata and hand off to tracker."""
     if not pkt.haslayer(IP):
         return
 
     meta = {
-        "ts"    : time.time(),
-        "src"   : pkt[IP].src,
-        "dst"   : pkt[IP].dst,
-        "size"  : len(pkt),
-        "proto" : "tcp",
-        "sport" : 0,
-        "dport" : 0,
-        "flags" : "SF",
+        "ts"   : time.time(),
+        "src"  : pkt[IP].src,
+        "dst"  : pkt[IP].dst,
+        "size" : len(pkt),
+        "proto": "tcp",
+        "sport": 0,
+        "dport": 0,
+        "flags": "SF",
     }
 
     if pkt.haslayer(TCP):
         meta["proto"] = "tcp"
         meta["sport"] = pkt[TCP].sport
         meta["dport"] = pkt[TCP].dport
-        # Decode TCP flags
         f = pkt[TCP].flags
-        if   f & 0x04: meta["flags"] = "R"
+        if f & 0x04:   meta["flags"] = "R"
         elif f & 0x01: meta["flags"] = "F"
         elif f & 0x02: meta["flags"] = "S"
         else:          meta["flags"] = "SF"
@@ -256,195 +258,263 @@ def packet_callback(pkt):
 
 
 # ─────────────────────────────────────────────────────────────────
-#  INFERENCE LOOP  (runs in a background thread)
+#  INFERENCE LOOP
 # ─────────────────────────────────────────────────────────────────
-def inference_loop(model, scaler, label_encoder, feature_names):
+def inference_loop(model, scaler, label_encoder, feature_names,
+                   window=DEFAULT_WINDOW_SECONDS,
+                   threshold=DEFAULT_ALERT_THRESHOLD,
+                   dashboard_url=DEFAULT_DASHBOARD_URL,
+                   flow_tracker=None):
     """
-    Every WINDOW_SECONDS: flush the packet buffer,
-    extract features, classify, and send alerts.
+    Periodically flushes packet buffer, runs ML inference, and dispatches alerts.
     """
-    print(f"[*] Inference loop started  (window = {WINDOW_SECONDS}s)\n")
+    tk = flow_tracker or tracker
+    print(f"[*] Inference loop active  (window = {window}s, threshold = {threshold:.0%})\n")
 
+    threat_count = 0
     while True:
-        time.sleep(WINDOW_SECONDS)
-
-        pkts = tracker.flush()
+        time.sleep(window)
+        pkts = tk.flush()
         if not pkts:
             continue
 
-        print(f"[~] {len(pkts)} packets in window — extracting features ...")
-
-        X_raw = tracker.extract_features(pkts, feature_names)
+        X_raw, flow_samples = tk.extract_features(pkts, feature_names)
         if X_raw.shape[0] == 0:
             continue
 
-        X = scaler.transform(X_raw)
-
-        preds      = model.predict(X)
-        probs      = model.predict_proba(X)
-        labels     = label_encoder.inverse_transform(preds)
+        try:
+            X = scaler.transform(X_raw)
+            preds  = model.predict(X)
+            probs  = model.predict_proba(X)
+            labels = label_encoder.inverse_transform(preds)
+        except Exception as e:
+            print(f"[!] Inference calculation error: {e}")
+            continue
 
         for i, (label, prob_row) in enumerate(zip(labels, probs)):
             confidence = float(prob_row[preds[i]])
+            sample = flow_samples[i]
 
-            if confidence < ALERT_THRESHOLD:
-                continue   # too uncertain — skip
+            # Terminal log
+            is_threat = (label != "normal")
+            icon = "[!]" if is_threat else "[ok]"
+            try:
+                display_icon = "🔴" if is_threat else "🟢"
+                print(f"  {display_icon}  {label.upper():10s}  "
+                      f"{sample['src_ip']:>15s} -> {sample['dst_ip']:<15s}  "
+                      f"conf={confidence:.0%}")
+            except UnicodeEncodeError:
+                print(f"  {icon}  {label.upper():10s}  "
+                      f"{sample['src_ip']:>15s} -> {sample['dst_ip']:<15s}  "
+                      f"conf={confidence:.0%}")
 
-            # Build alert payload
-            pkt_sample = pkts[i] if i < len(pkts) else pkts[-1]
-            alert = {
-                "src_ip"      : pkt_sample["src"],
-                "dst_ip"      : pkt_sample["dst"],
-                "port"        : pkt_sample["dport"],
-                "protocol"    : pkt_sample["proto"].upper(),
-                "service"     : "unknown",
-                "flag"        : pkt_sample["flags"],
-                "attack_type" : label,
-                "confidence"  : round(confidence, 3),
+            # Filter by confidence threshold
+            if confidence < threshold:
+                continue
+
+            alert_payload = {
+                "src_ip"     : sample["src_ip"],
+                "dst_ip"     : sample["dst_ip"],
+                "port"       : sample["port"],
+                "protocol"   : sample["protocol"],
+                "service"    : "unknown",
+                "flag"       : sample["flag"],
+                "attack_type": label,
+                "confidence" : round(confidence, 3),
             }
 
-            # Print to terminal
-            icon = "🔴" if label != "normal" else "🟢"
-            print(f"  {icon}  {label.upper():10s}  "
-                  f"{pkt_sample['src']:>15s} → {pkt_sample['dst']:<15s}  "
-                  f"conf={confidence:.0%}")
+            # 1. Post to Flask dashboard
+            if dashboard_url:
+                push_to_dashboard(alert_payload, dashboard_url)
 
-            # Send to Flask dashboard
-            push_to_dashboard(alert)
-
-            # Desktop notification for real threats
+            # 2. Desktop notification via notifier.py
             if label in POPUP_TYPES:
-                send_desktop_alert(label, pkt_sample["src"], confidence)
+                threat_count += 1
+                alert_popup(label, sample["src_ip"], confidence, sample["port"])
 
 
-def push_to_dashboard(alert: dict):
-    """POST alert JSON to the Flask /api/ingest endpoint."""
+def push_to_dashboard(alert: dict, dashboard_url: str):
+    """POST alert JSON payload to Flask dashboard /api/ingest."""
     try:
-        requests.post(DASHBOARD_URL, json=alert, timeout=1)
-    except requests.exceptions.ConnectionError:
-        pass   # dashboard not running — that's okay, just skip
+        requests.post(dashboard_url, json=alert, timeout=1.5)
+    except Exception:
+        # Dashboard not running or unreachable — continue sniffing smoothly
+        pass
 
 
-def send_desktop_alert(attack_type: str, src_ip: str, confidence: float):
-    """Show OS-level notification popup."""
-    if not NOTIFY_OK:
+# ─────────────────────────────────────────────────────────────────
+#  SIMULATION WORKER (For testing/demoing without root/scapy)
+# ─────────────────────────────────────────────────────────────────
+def run_simulation(model, scaler, label_encoder, feature_names,
+                   window=2.0, threshold=0.60, dashboard_url=DEFAULT_DASHBOARD_URL,
+                   iterations=0):
+    """Feed synthetic network flows into FlowTracker and verify ML predictions."""
+    import random
+    mode_desc = f"{iterations} test windows" if iterations > 0 else "continuous mode"
+    print(f"[*] Running simulation mode ({mode_desc}) ...\n")
+
+    test_ips = ["192.168.1.10", "192.168.1.55", "10.0.0.105", "172.16.4.22"]
+    victim_ip = "192.168.1.1"
+
+    it = 1
+    while True:
+        if iterations > 0 and it > iterations:
+            break
+        # Generate 15-30 simulated packets
+        pkt_count = random.randint(15, 30)
+        # Randomly inject a flood or scan
+        is_attack_window = (it % 2 == 0)
+        src = random.choice(test_ips)
+        port = 80 if is_attack_window else random.choice([80, 443, 22, 53])
+        flags = "S" if is_attack_window else "SF"
+
+        for _ in range(pkt_count):
+            tracker.add({
+                "ts"   : time.time(),
+                "src"  : src,
+                "dst"  : victim_ip,
+                "size" : random.randint(40, 1500),
+                "proto": "tcp",
+                "sport": random.randint(1024, 65535),
+                "dport": port,
+                "flags": flags,
+            })
+
+        pkts = tracker.flush()
+        X_raw, samples = tracker.extract_features(pkts, feature_names)
+        if len(samples) > 0:
+            X = scaler.transform(X_raw)
+            preds = model.predict(X)
+            probs = model.predict_proba(X)
+            labels = label_encoder.inverse_transform(preds)
+
+            for i, (label, prob_row) in enumerate(zip(labels, probs)):
+                conf = float(prob_row[preds[i]])
+                s = samples[i]
+                print(f"  [Window {it}] ML Result: {label.upper()} "
+                      f"({conf:.1%}) from {s['src_ip']}:{s['port']}")
+
+                alert_payload = {
+                    "src_ip"     : s["src_ip"],
+                    "dst_ip"     : s["dst_ip"],
+                    "port"       : s["port"],
+                    "protocol"   : s["protocol"],
+                    "service"    : "http" if s["port"] in (80, 443) else "other",
+                    "flag"       : s["flag"],
+                    "attack_type": label,
+                    "confidence" : round(conf, 3),
+                }
+                if dashboard_url:
+                    push_to_dashboard(alert_payload, dashboard_url)
+                if label in POPUP_TYPES:
+                    alert_popup(label, s["src_ip"], conf, s["port"])
+
+        it += 1
+        time.sleep(1.0)
+
+    print("\n[+] Simulation run completed successfully.")
+
+
+# ─────────────────────────────────────────────────────────────────
+#  MAIN ENTRY POINT
+# ─────────────────────────────────────────────────────────────────
+def main():
+    parser = argparse.ArgumentParser(
+        description="NetGuard IDS — Real-Time Live Packet Sniffer & ML Classifier"
+    )
+    parser.add_argument("--iface", type=str, default=None,
+                        help="Network interface to sniff (e.g. 'eth0', 'Wi-Fi')")
+    parser.add_argument("--threshold", type=float, default=DEFAULT_ALERT_THRESHOLD,
+                        help=f"Confidence threshold for alerts (default: {DEFAULT_ALERT_THRESHOLD})")
+    parser.add_argument("--window", type=float, default=DEFAULT_WINDOW_SECONDS,
+                        help=f"Flow aggregation window in seconds (default: {DEFAULT_WINDOW_SECONDS})")
+    parser.add_argument("--dashboard", type=str, default=DEFAULT_DASHBOARD_URL,
+                        help=f"Dashboard ingest endpoint URL (default: {DEFAULT_DASHBOARD_URL})")
+    parser.add_argument("--no-dashboard", action="store_true",
+                        help="Disable pushing alerts to dashboard")
+    parser.add_argument("--headless", "--no-prompt", dest="headless", action="store_true",
+                        help="Run immediately without interactive Enter prompt")
+    parser.add_argument("--simulate", action="store_true",
+                        help="Run offline packet stream simulation through ML pipeline")
+    parser.add_argument("--sim-iterations", type=int, default=0,
+                        help="Number of simulation iterations (0 = continuous until stopped)")
+
+    args = parser.parse_args()
+
+    print("=" * 60)
+    print("  NetGuard IDS — Live Packet Sniffer & ML Classifier")
+    print("=" * 60)
+
+    # 1. Load ML Model
+    try:
+        model, scaler, label_encoder, feature_names = load_model()
+    except FileNotFoundError as e:
+        print(f"\n[ERROR] {e}")
+        sys.exit(1)
+
+    dashboard_target = None if args.no_dashboard else args.dashboard
+
+    # 2. Check for simulation mode
+    if args.simulate:
+        run_simulation(
+            model, scaler, label_encoder, feature_names,
+            window=args.window, threshold=args.threshold,
+            dashboard_url=dashboard_target,
+            iterations=args.sim_iterations
+        )
         return
 
-    TITLES = {
-        "dos"  : "⚠ DoS Attack Detected!",
-        "probe": "⚠ Network Scan Detected!",
-        "r2l"  : "⚠ Remote Intrusion Attempt!",
-        "u2r"  : "⚠ Privilege Escalation!",
-    }
-    title = TITLES.get(attack_type, "⚠ Suspicious Activity!")
-    msg   = (f"Source  : {src_ip}\n"
-             f"Type    : {attack_type.upper()}\n"
-             f"Confidence: {confidence:.0%}")
-    try:
-        notification.notify(
-            title       = title,
-            message     = msg,
-            app_name    = "NetGuard IDS",
-            timeout     = 8,
-        )
-    except Exception:
-        pass   # notification failed silently (common on headless systems)
+    # 3. Check Scapy availability
+    if not SCAPY_OK:
+        print("\n[ERROR] Scapy is not available. Install with: pip install scapy")
+        sys.exit(1)
 
+    if not args.headless:
+        print(f"\n[*] Target Dashboard : {dashboard_target or 'Disabled'}")
+        print(f"[*] Alert Threshold  : {args.threshold:.0%}")
+        print(f"[*] Time Window      : {args.window}s")
+        input("    Press Enter to start sniffing (or Ctrl+C to exit) ... ")
 
-# ─────────────────────────────────────────────────────────────────
-#  ADD /api/ingest ROUTE  (monkey-patch app.py's alerts deque)
-# ─────────────────────────────────────────────────────────────────
-INGEST_PATCH = '''
-# ── Add this route to app.py ──────────────────────────────────
-# This lets sniffer.py push real ML results to the dashboard.
-# Paste it into app.py just before  if __name__ == "__main__":
+    # 4. Notify startup
+    notify_startup()
 
-from flask import request as flask_request
-
-@app.route("/api/ingest", methods=["POST"])
-def api_ingest():
-    """Receive an alert from sniffer.py and store it."""
-    data = flask_request.get_json(silent=True)
-    if not data:
-        return jsonify({"error": "no data"}), 400
-
-    from datetime import datetime
-    ATTACK_DESCRIPTIONS = {
-        "dos":"Denial of Service","probe":"Network Probe / Scan",
-        "r2l":"Remote to Local","u2r":"User to Root","normal":"Normal Traffic",
-    }
-    ATTACK_COLORS = {
-        "dos":"red","probe":"amber","r2l":"orange","u2r":"purple","normal":"green",
-    }
-    attack_type = data.get("attack_type","normal")
-    alert = {
-        "id"          : stats["total"] + 1,
-        "timestamp"   : datetime.now().strftime("%H:%M:%S"),
-        "src_ip"      : data.get("src_ip","0.0.0.0"),
-        "dst_ip"      : data.get("dst_ip","0.0.0.0"),
-        "port"        : data.get("port", 0),
-        "protocol"    : data.get("protocol","TCP"),
-        "service"     : data.get("service","unknown"),
-        "flag"        : data.get("flag","SF"),
-        "attack_type" : attack_type,
-        "label"       : ATTACK_DESCRIPTIONS.get(attack_type,"Unknown"),
-        "confidence"  : data.get("confidence", 0.0),
-        "severity"    : "high" if attack_type != "normal" else "info",
-        "color"       : ATTACK_COLORS.get(attack_type,"green"),
-    }
-    alerts.appendleft(alert)
-    stats["total"] += 1
-    stats[attack_type] = stats.get(attack_type, 0) + 1
-    return jsonify({"status":"ok"})
-# ─────────────────────────────────────────────────────────────────
-'''
-
-
-# ─────────────────────────────────────────────────────────────────
-#  MAIN
-# ─────────────────────────────────────────────────────────────────
-if __name__ == "__main__":
-
-    print("=" * 55)
-    print("  NetGuard IDS — Live Packet Sniffer")
-    print("=" * 55)
-
-    # Load ML model
-    model, scaler, label_encoder, feature_names = load_model()
-
-    # Print the ingest patch reminder once
-    print("\n[!] Make sure app.py has the /api/ingest route.")
-    print("    If not, add the snippet printed below to app.py:\n")
-    print(INGEST_PATCH)
-    input("    Press Enter to start sniffing ...")
-
-    # Start inference thread
+    # 5. Start background inference loop
     inf_thread = threading.Thread(
         target=inference_loop,
         args=(model, scaler, label_encoder, feature_names),
+        kwargs={
+            "window"       : args.window,
+            "threshold"    : args.threshold,
+            "dashboard_url": dashboard_target,
+        },
         daemon=True,
     )
     inf_thread.start()
 
-    # Start packet capture (blocking)
-    print(f"\n[*] Starting packet capture on interface: "
-          f"{INTERFACE or 'auto'}")
-    print("[*] Press  Ctrl+C  to stop.\n")
+    # 6. Start packet sniffing
+    print(f"\n[*] Starting packet capture on interface: {args.iface or 'auto-detect'}")
+    print("[*] Press Ctrl+C to stop capture.\n")
 
     try:
         sniff(
-            iface   = INTERFACE,
-            prn     = packet_callback,
-            store   = False,      # don't keep packets in RAM
-            filter  = "ip",       # only IP packets
+            iface  = args.iface,
+            prn    = packet_callback,
+            store  = False,
+            filter = "ip",
         )
     except KeyboardInterrupt:
-        print("\n\n[*] Capture stopped.")
-        print(f"[+] Total packets captured: "
-              f"{sum(len(tracker.packets) for _ in [tracker])}")
+        print("\n\n[*] Sniffing stopped by user.")
     except PermissionError:
         print("\n[ERROR] Permission denied.")
-        print("  Linux/macOS: run with  sudo python sniffer.py")
-        print("  Windows    : run VS Code / terminal as Administrator")
+        print("  Windows: Run terminal / IDE as Administrator and ensure Npcap is installed.")
+        print("  Linux/macOS: Run with sudo python sniffer.py")
     except Exception as e:
-        print(f"\n[ERROR] {e}")
+        print(f"\n[ERROR] Capture failed: {e}")
+    finally:
+        total = tracker.total_captured
+        notify_shutdown(total_packets=total, total_threats=0)
+        print(f"[+] Total packets captured: {total}")
+
+
+if __name__ == "__main__":
+    main()

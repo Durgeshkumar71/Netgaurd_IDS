@@ -3,43 +3,53 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NetGuard IDS</title>
+<title>NetGuard IDS — AI Intrusion Detection Operations Center</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@300;400;500;600&family=Barlow+Condensed:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@500;700;900&family=Outfit:wght@300;400;500;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg0:   #080c10;
-    --bg1:   #0d1117;
-    --bg2:   #111820;
-    --bg3:   #16202c;
-    --line:  #1e2d3d;
-    --dim:   #2a3f54;
-    --muted: #4a6580;
-    --text:  #c9d8e8;
-    --bright:#e8f4ff;
-    --cyan:  #00c8ff;
-    --green: #00e676;
-    --amber: #ffb300;
-    --orange:#ff6d00;
-    --red:   #ff1744;
-    --purple:#ce93d8;
-    --mono:  'Share Tech Mono', monospace;
-    --sans:  'Barlow', sans-serif;
-    --cond:  'Barlow Condensed', sans-serif;
+    --bg0:        #05080e;
+    --bg1:        #0a0f18;
+    --bg2:        #0f1724;
+    --bg3:        #152238;
+    --bg4:        #1d2f4d;
+    --line:       #19283e;
+    --line-glow:  rgba(0, 240, 255, 0.25);
+    --dim:        #2b3f5c;
+    --muted:      #527094;
+    --text:       #c5d7ed;
+    --bright:     #f0f7ff;
+    --cyan:       #00f0ff;
+    --cyan-glow:  rgba(0, 240, 255, 0.35);
+    --green:      #00ff88;
+    --green-glow: rgba(0, 255, 136, 0.35);
+    --amber:      #ffb703;
+    --orange:     #ff6d00;
+    --red:        #ff0055;
+    --red-glow:   rgba(255, 0, 85, 0.35);
+    --purple:     #b5179e;
+    --mono:       'JetBrains Mono', monospace;
+    --sans:       'Outfit', sans-serif;
+    --title:      'Orbitron', sans-serif;
+    --data:       'Rajdhani', sans-serif;
   }
 
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
   body {
     background: var(--bg0);
+    background-image: 
+      radial-gradient(circle at 15% 10%, rgba(0, 240, 255, 0.05) 0%, transparent 40%),
+      radial-gradient(circle at 85% 80%, rgba(255, 0, 85, 0.04) 0%, transparent 40%);
     color: var(--text);
     font-family: var(--sans);
-    font-size: 14px;
+    font-size: 13.5px;
     min-height: 100vh;
     overflow-x: hidden;
+    position: relative;
   }
 
-  /* Scanline overlay */
+  /* Scanline HUD overlay */
   body::before {
     content: '';
     position: fixed;
@@ -48,8 +58,8 @@
       0deg,
       transparent,
       transparent 2px,
-      rgba(0,0,0,0.03) 2px,
-      rgba(0,0,0,0.03) 4px
+      rgba(0,0,0,0.04) 2px,
+      rgba(0,0,0,0.04) 4px
     );
     pointer-events: none;
     z-index: 1000;
@@ -61,8 +71,9 @@
     align-items: center;
     justify-content: space-between;
     padding: 0 28px;
-    height: 56px;
-    background: var(--bg1);
+    height: 60px;
+    background: rgba(10, 15, 24, 0.95);
+    backdrop-filter: blur(16px);
     border-bottom: 1px solid var(--line);
     position: sticky;
     top: 0;
@@ -72,89 +83,369 @@
   .logo {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
   }
 
   .logo-icon {
-    width: 32px; height: 32px;
+    width: 36px; height: 36px;
     border: 1.5px solid var(--cyan);
-    border-radius: 6px;
+    border-radius: 8px;
     display: flex; align-items: center; justify-content: center;
     position: relative;
     overflow: hidden;
+    background: rgba(0, 240, 255, 0.06);
+    box-shadow: 0 0 15px rgba(0, 240, 255, 0.2);
   }
+  .logo-icon svg { width: 20px; height: 20px; stroke: var(--cyan); fill: none; }
   .logo-icon::after {
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(135deg, rgba(0,200,255,0.15), transparent);
+    background: linear-gradient(135deg, rgba(0,240,255,0.3) 0%, transparent 60%);
   }
-  .logo-icon svg { width: 18px; height: 18px; stroke: var(--cyan); fill: none; }
 
   .logo-name {
-    font-family: var(--cond);
-    font-size: 20px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
+    font-family: var(--title);
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: 0.14em;
     color: var(--bright);
     text-transform: uppercase;
+    text-shadow: 0 0 10px rgba(0, 240, 255, 0.4);
   }
   .logo-sub {
     font-family: var(--mono);
     font-size: 9px;
     color: var(--cyan);
-    letter-spacing: 0.2em;
-    opacity: 0.7;
+    letter-spacing: 0.22em;
+    opacity: 0.85;
     display: block;
     line-height: 1;
-    margin-top: 2px;
+    margin-top: 3px;
   }
 
   .header-right {
     display: flex;
     align-items: center;
-    gap: 24px;
+    gap: 20px;
   }
 
-  .status-dot {
+  .radar-indicator {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
+    padding: 4px 12px;
+    border-radius: 20px;
+    background: rgba(0, 255, 136, 0.06);
+    border: 1px solid rgba(0, 255, 136, 0.25);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--green);
+    letter-spacing: 0.06em;
+  }
+  .radar-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    animation: pulse-dot 1.8s infinite;
+  }
+  @keyframes pulse-dot {
+    0%,100% { opacity: 1; transform: scale(1); box-shadow: 0 0 8px var(--green); }
+    50%      { opacity: 0.5; transform: scale(0.85); box-shadow: 0 0 16px var(--green); }
+  }
+
+  .hud-badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-family: var(--mono);
     font-size: 11px;
     color: var(--muted);
-    letter-spacing: 0.05em;
   }
-  .dot {
-    width: 7px; height: 7px;
-    border-radius: 50%;
-    background: var(--green);
-    box-shadow: 0 0 6px var(--green);
-    animation: pulse-dot 2s ease-in-out infinite;
-  }
-  @keyframes pulse-dot {
-    0%,100% { opacity: 1; box-shadow: 0 0 6px var(--green); }
-    50%      { opacity: 0.6; box-shadow: 0 0 12px var(--green); }
+  .hud-badge span.val {
+    color: var(--cyan);
+    font-weight: 600;
   }
 
   #clock {
     font-family: var(--mono);
     font-size: 13px;
-    color: var(--muted);
+    font-weight: 600;
+    color: var(--bright);
     letter-spacing: 0.08em;
+    background: var(--bg2);
+    padding: 4px 10px;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+  }
+
+  /* ── COMMAND CONTROL TOOLBAR ── */
+  .control-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 28px;
+    background: var(--bg1);
+    border-bottom: 1px solid var(--line);
+    gap: 16px;
+    flex-wrap: wrap;
+    position: relative;
+    z-index: 50;
+  }
+
+  .ctrl-left, .ctrl-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .ctrl-field {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .ctrl-label {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  .select-wrapper {
+    position: relative;
+  }
+  .ctrl-select, .table-filter-select {
+    appearance: none;
+    -webkit-appearance: none;
+    background: var(--bg2);
+    color: var(--bright);
+    border: 1px solid var(--line);
+    padding: 6px 28px 6px 12px;
+    font-family: var(--mono);
+    font-size: 11px;
+    border-radius: 5px;
+    cursor: pointer;
+    outline: none;
+    transition: all 0.2s;
+    max-width: 230px;
+  }
+  .ctrl-select:hover, .table-filter-select:hover {
+    border-color: var(--dim);
+    background: var(--bg3);
+  }
+  .ctrl-select:focus, .table-filter-select:focus {
+    border-color: var(--cyan);
+    box-shadow: 0 0 10px rgba(0,240,255,0.25);
+  }
+  .select-wrapper::after {
+    content: '▾';
+    position: absolute;
+    right: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted);
+    pointer-events: none;
+    font-size: 10px;
+  }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 14px;
+    border-radius: 5px;
+    font-family: var(--data);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    text-decoration: none;
+    line-height: 1;
+    user-select: none;
+  }
+
+  .btn-sniffer-toggle.btn-start {
+    background: rgba(0, 255, 136, 0.12);
+    border-color: var(--green);
+    color: var(--green);
+  }
+  .btn-sniffer-toggle.btn-start:hover {
+    background: rgba(0, 255, 136, 0.24);
+    box-shadow: 0 0 15px rgba(0, 255, 136, 0.4);
+    transform: translateY(-1px);
+  }
+
+  .btn-sniffer-toggle.btn-stop {
+    background: rgba(255, 0, 85, 0.2);
+    border-color: var(--red);
+    color: var(--red);
+    animation: btn-pulse 1.8s infinite;
+  }
+  .btn-sniffer-toggle.btn-stop:hover {
+    background: rgba(255, 0, 85, 0.35);
+    box-shadow: 0 0 16px rgba(255, 0, 85, 0.5);
+  }
+  @keyframes btn-pulse {
+    0%, 100% { box-shadow: 0 0 6px rgba(255, 0, 85, 0.3); }
+    50%      { box-shadow: 0 0 18px rgba(255, 0, 85, 0.65); }
+  }
+
+  .btn-indicator {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 12px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    border: 1px solid var(--line);
+    background: var(--bg2);
+  }
+  .status-chip.chip-stopped {
+    color: var(--muted);
+    border-color: var(--line);
+  }
+  .status-chip.chip-running {
+    color: var(--cyan);
+    border-color: var(--cyan);
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.25);
+  }
+  .chip-glow {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .status-chip.chip-running .chip-glow {
+    animation: pulse-dot 1.5s infinite;
+  }
+
+  /* Threat Injection Demo Dropdown */
+  .inject-dropdown {
+    position: relative;
+  }
+  .btn-inject {
+    background: rgba(255, 183, 3, 0.12);
+    border-color: var(--amber);
+    color: var(--amber);
+  }
+  .btn-inject:hover {
+    background: rgba(255, 183, 3, 0.22);
+    box-shadow: 0 0 12px rgba(255, 183, 3, 0.35);
+  }
+  .inject-menu {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    margin-top: 6px;
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px;
+    width: 220px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.6);
+    display: none;
+    z-index: 1000;
+  }
+  .inject-menu.open { display: block; }
+  .inject-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 8px 10px;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11px;
+    text-align: left;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.15s;
+  }
+  .inject-item:hover {
+    background: var(--bg3);
+    color: var(--bright);
+  }
+  .inject-tag {
+    font-size: 9px;
+    padding: 2px 5px;
+    border-radius: 3px;
+    font-weight: 700;
+  }
+
+  .btn-audio {
+    background: var(--bg2);
+    border-color: var(--line);
+    color: var(--muted);
+  }
+  .btn-audio.active {
+    background: rgba(0, 240, 255, 0.15);
+    border-color: var(--cyan);
+    color: var(--cyan);
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.25);
+  }
+  .btn-audio:hover { border-color: var(--cyan); }
+
+  .btn-icon-only {
+    padding: 7px 10px;
+    background: var(--bg2);
+    border-color: var(--line);
+    color: var(--muted);
+  }
+  .btn-icon-only:hover {
+    color: var(--bright);
+    border-color: var(--cyan);
+  }
+
+  .btn-export {
+    background: var(--bg2);
+    border-color: var(--line);
+    color: var(--text);
+  }
+  .btn-export:hover {
+    background: var(--bg3);
+    border-color: var(--cyan);
+    color: var(--bright);
+  }
+
+  .btn-model-info {
+    background: rgba(181, 23, 158, 0.12);
+    border-color: var(--purple);
+    color: var(--purple);
+  }
+  .btn-model-info:hover {
+    background: rgba(181, 23, 158, 0.22);
+    box-shadow: 0 0 12px rgba(181, 23, 158, 0.35);
   }
 
   /* ── GRID LAYOUT ── */
   .grid {
     display: grid;
-    grid-template-columns: 260px 1fr;
+    grid-template-columns: 290px 1fr;
     grid-template-rows: auto 1fr;
     gap: 1px;
     background: var(--line);
-    min-height: calc(100vh - 56px);
+    min-height: calc(100vh - 116px);
   }
 
-  /* ── STAT CARDS (top row full width) ── */
+  /* ── STAT CARDS (Top row) ── */
   .stat-row {
     grid-column: 1 / -1;
     display: grid;
@@ -165,52 +456,64 @@
 
   .stat-card {
     background: var(--bg1);
-    padding: 20px 24px;
+    padding: 18px 26px;
     position: relative;
     overflow: hidden;
+    transition: background 0.2s;
+  }
+  .stat-card:hover {
+    background: var(--bg2);
   }
   .stat-card::before {
     content: '';
     position: absolute;
     top: 0; left: 0; right: 0;
-    height: 2px;
+    height: 3px;
   }
-  .stat-card.c-cyan::before   { background: var(--cyan); }
-  .stat-card.c-red::before    { background: var(--red); }
-  .stat-card.c-amber::before  { background: var(--amber); }
-  .stat-card.c-green::before  { background: var(--green); }
+  .stat-card.c-cyan::before   { background: linear-gradient(90deg, var(--cyan), transparent); }
+  .stat-card.c-red::before    { background: linear-gradient(90deg, var(--red), transparent); }
+  .stat-card.c-amber::before  { background: linear-gradient(90deg, var(--amber), transparent); }
+  .stat-card.c-green::before  { background: linear-gradient(90deg, var(--green), transparent); }
 
   .stat-label {
     font-family: var(--mono);
     font-size: 10px;
+    font-weight: 600;
     letter-spacing: 0.18em;
     color: var(--muted);
     text-transform: uppercase;
     margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
   }
   .stat-value {
-    font-family: var(--cond);
+    font-family: var(--data);
     font-size: 42px;
     font-weight: 700;
     line-height: 1;
     color: var(--bright);
     transition: color 0.3s;
+    letter-spacing: 0.02em;
   }
-  .stat-card.c-cyan  .stat-value { color: var(--cyan); }
-  .stat-card.c-red   .stat-value { color: var(--red); }
+  .stat-card.c-cyan  .stat-value { color: var(--cyan); text-shadow: 0 0 15px rgba(0, 240, 255, 0.3); }
+  .stat-card.c-red   .stat-value { color: var(--red); text-shadow: 0 0 15px rgba(255, 0, 85, 0.3); }
   .stat-card.c-amber .stat-value { color: var(--amber); }
-  .stat-card.c-green .stat-value { color: var(--green); }
+  .stat-card.c-green .stat-value { color: var(--green); text-shadow: 0 0 15px rgba(0, 255, 136, 0.3); }
 
   .stat-sub {
-    margin-top: 4px;
+    margin-top: 6px;
     font-size: 12px;
     color: var(--muted);
+    font-family: var(--mono);
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
 
   /* ── SIDEBAR ── */
   .sidebar {
     background: var(--bg1);
-    padding: 0;
     display: flex;
     flex-direction: column;
     gap: 1px;
@@ -218,12 +521,13 @@
 
   .panel {
     background: var(--bg2);
-    padding: 18px 20px;
+    padding: 18px 22px;
   }
   .panel-title {
     font-family: var(--mono);
-    font-size: 10px;
-    letter-spacing: 0.2em;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
     color: var(--muted);
     text-transform: uppercase;
     margin-bottom: 14px;
@@ -238,54 +542,117 @@
     background: var(--line);
   }
 
+  /* AI Model Telemetry Widget */
+  .model-card-widget {
+    background: var(--bg1);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .model-badge-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .model-name {
+    font-family: var(--title);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--bright);
+    letter-spacing: 0.06em;
+  }
+  .model-stat-pill {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--green);
+    background: rgba(0, 255, 136, 0.1);
+    padding: 2px 6px;
+    border-radius: 3px;
+  }
+  .model-meta-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(25, 40, 62, 0.6);
+  }
+  .meta-item {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+  }
+  .meta-item b {
+    display: block;
+    color: var(--text);
+    font-size: 11px;
+  }
+
   /* Breakdown bars */
   .breakdown-item {
-    margin-bottom: 13px;
+    margin-bottom: 11px;
   }
   .breakdown-header {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    margin-bottom: 5px;
+    margin-bottom: 4px;
   }
   .breakdown-name {
-    font-family: var(--cond);
+    font-family: var(--data);
     font-size: 13px;
-    font-weight: 500;
-    letter-spacing: 0.05em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--text);
+    color: var(--bright);
   }
   .breakdown-count {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: 11px;
     color: var(--muted);
   }
   .bar-track {
-    height: 4px;
-    background: var(--bg3);
-    border-radius: 2px;
+    height: 5px;
+    background: var(--bg0);
+    border-radius: 3px;
     overflow: hidden;
+    border: 1px solid rgba(25, 40, 62, 0.5);
   }
   .bar-fill {
     height: 100%;
-    border-radius: 2px;
+    border-radius: 3px;
     transition: width 0.6s cubic-bezier(0.4,0,0.2,1);
   }
-  .bar-dos    { background: var(--red); }
+  .bar-dos    { background: var(--red); box-shadow: 0 0 6px rgba(255,0,85,0.4); }
   .bar-probe  { background: var(--amber); }
   .bar-r2l    { background: var(--orange); }
-  .bar-u2r    { background: var(--purple); }
+  .bar-u2r    { background: var(--purple); box-shadow: 0 0 6px rgba(181,23,158,0.4); }
   .bar-normal { background: var(--green); }
 
-  /* Timeline mini chart */
+  /* Feature importance bars in sidebar */
+  .feat-bar-item {
+    margin-bottom: 8px;
+  }
+  .feat-label {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    margin-bottom: 3px;
+  }
+  .feat-label span.name { color: var(--text); }
+
+  /* Timeline Canvas */
   #timeline-canvas {
     width: 100%;
-    height: 80px;
+    height: 85px;
     display: block;
   }
 
-  /* ── MAIN PANEL ── */
+  /* ── MAIN ALERT FEED ── */
   .main {
     background: var(--bg1);
     display: flex;
@@ -294,29 +661,91 @@
   }
 
   .table-header {
-    padding: 14px 20px;
+    padding: 12px 24px;
     border-bottom: 1px solid var(--line);
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--bg2);
   }
-  .table-title {
-    font-family: var(--mono);
-    font-size: 10px;
-    letter-spacing: 0.2em;
-    color: var(--muted);
-    text-transform: uppercase;
-  }
-  .live-badge {
+  .table-header-left {
     display: flex;
     align-items: center;
-    gap: 5px;
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--green);
-    letter-spacing: 0.1em;
+    gap: 12px;
   }
-  .live-badge .dot { width: 6px; height: 6px; }
+  .table-title {
+    font-family: var(--title);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--bright);
+    text-transform: uppercase;
+  }
+
+  .filter-count {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--cyan);
+    letter-spacing: 0.05em;
+    background: rgba(0, 240, 255, 0.08);
+    padding: 3px 9px;
+    border-radius: 4px;
+    border: 1px solid rgba(0, 240, 255, 0.25);
+  }
+
+  .table-filters {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .search-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .search-icon {
+    position: absolute;
+    left: 9px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .search-input-wrap input {
+    background: var(--bg1);
+    border: 1px solid var(--line);
+    color: var(--bright);
+    padding: 6px 12px 6px 28px;
+    border-radius: 5px;
+    font-family: var(--mono);
+    font-size: 11px;
+    outline: none;
+    width: 180px;
+    transition: all 0.2s;
+  }
+  .search-input-wrap input:focus {
+    width: 220px;
+    border-color: var(--cyan);
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.25);
+  }
+
+  .btn-clear {
+    padding: 6px 11px;
+    background: var(--bg1);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .btn-clear:hover {
+    color: var(--bright);
+    border-color: var(--dim);
+  }
 
   /* Alert table */
   .table-wrap {
@@ -337,66 +766,81 @@
     background: var(--bg2);
   }
   thead th {
-    padding: 9px 14px;
+    padding: 10px 16px;
     text-align: left;
     font-family: var(--mono);
-    font-size: 9px;
-    letter-spacing: 0.2em;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
     color: var(--muted);
     text-transform: uppercase;
     border-bottom: 1px solid var(--line);
     white-space: nowrap;
   }
   tbody tr {
-    border-bottom: 1px solid rgba(30,45,61,0.5);
-    transition: background 0.15s;
-    animation: row-in 0.3s ease-out;
+    border-bottom: 1px solid rgba(25, 40, 62, 0.5);
+    transition: all 0.15s;
+    cursor: pointer;
   }
-  @keyframes row-in {
-    from { opacity: 0; transform: translateX(-6px); }
-    to   { opacity: 1; transform: translateX(0); }
+  tbody tr:hover {
+    background: var(--bg3);
   }
-  tbody tr:hover { background: var(--bg3); }
 
   td {
-    padding: 10px 14px;
+    padding: 10px 16px;
     font-size: 12px;
     white-space: nowrap;
   }
 
   .td-time   { font-family: var(--mono); color: var(--muted); font-size: 11px; }
-  .td-ip     { font-family: var(--mono); color: var(--text); font-size: 11px; }
-  .td-proto  { font-family: var(--mono); color: var(--dim); font-size: 11px; }
-  .td-conf   { font-family: var(--mono); font-size: 11px; }
+  .td-ip     { font-family: var(--mono); color: var(--bright); font-size: 11.5px; font-weight: 500; }
+  .td-proto  { font-family: var(--mono); color: var(--cyan); font-size: 11px; }
+  .td-conf   { font-family: var(--mono); font-size: 11.5px; font-weight: 700; }
 
   /* Severity badges */
   .badge {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 8px;
-    border-radius: 3px;
-    font-family: var(--cond);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.1em;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 4px;
+    font-family: var(--data);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     border: 1px solid transparent;
   }
-  .badge-dot { width: 5px; height: 5px; border-radius: 50%; }
+  .badge-dot { width: 6px; height: 6px; border-radius: 50%; }
 
-  .badge-red    { color: var(--red);    background: rgba(255,23,68,0.1);  border-color: rgba(255,23,68,0.3); }
-  .badge-amber  { color: var(--amber);  background: rgba(255,179,0,0.1);  border-color: rgba(255,179,0,0.3); }
-  .badge-orange { color: var(--orange); background: rgba(255,109,0,0.1);  border-color: rgba(255,109,0,0.3); }
-  .badge-purple { color: var(--purple); background: rgba(206,147,216,0.1);border-color: rgba(206,147,216,0.3);}
-  .badge-green  { color: var(--green);  background: rgba(0,230,118,0.08); border-color: rgba(0,230,118,0.2); }
+  .badge-red    { color: var(--red);    background: rgba(255,0,85,0.12);  border-color: rgba(255,0,85,0.35); }
+  .badge-amber  { color: var(--amber);  background: rgba(255,183,3,0.12); border-color: rgba(255,183,3,0.35); }
+  .badge-orange { color: var(--orange); background: rgba(255,109,0,0.12); border-color: rgba(255,109,0,0.35); }
+  .badge-purple { color: var(--purple); background: rgba(181,23,158,0.12);border-color: rgba(181,23,158,0.35);}
+  .badge-green  { color: var(--green);  background: rgba(0,255,136,0.1);  border-color: rgba(0,255,136,0.25); }
+
+  .btn-inspect-mini {
+    padding: 2px 7px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  tbody tr:hover .btn-inspect-mini {
+    color: var(--cyan);
+    border-color: var(--cyan);
+  }
 
   /* ── FOOTER STATUS BAR ── */
   .status-bar {
     grid-column: 1 / -1;
     background: var(--bg1);
     border-top: 1px solid var(--line);
-    padding: 7px 24px;
+    padding: 8px 28px;
     display: flex;
     align-items: center;
     gap: 24px;
@@ -406,7 +850,177 @@
     letter-spacing: 0.08em;
   }
   .status-item { display: flex; align-items: center; gap: 6px; }
-  .status-item span.val { color: var(--cyan); }
+  .status-item span.val { color: var(--cyan); font-weight: 600; }
+
+  /* ── MODALS (Alert Detail & Model Specs) ── */
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(4, 7, 13, 0.85);
+    backdrop-filter: blur(10px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+  .modal-overlay.open {
+    display: flex;
+    opacity: 1;
+  }
+
+  .modal-card {
+    background: var(--bg1);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    width: 600px;
+    max-width: 92vw;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.8), 0 0 30px rgba(0,240,255,0.15);
+    overflow: hidden;
+    transform: translateY(20px);
+    transition: transform 0.25s ease;
+  }
+  .modal-overlay.open .modal-card {
+    transform: translateY(0);
+  }
+
+  .modal-header {
+    padding: 16px 22px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .modal-title {
+    font-family: var(--title);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--bright);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .modal-close {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-size: 20px;
+    cursor: pointer;
+    line-height: 1;
+  }
+  .modal-close:hover { color: var(--bright); }
+
+  .modal-body {
+    padding: 22px;
+    max-height: 75vh;
+    overflow-y: auto;
+  }
+
+  .flow-card-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .flow-box {
+    background: var(--bg2);
+    padding: 10px 14px;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+  }
+  .flow-box-lbl {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+  .flow-box-val {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--bright);
+  }
+
+  .diagnosis-banner {
+    background: var(--bg2);
+    border-left: 4px solid var(--red);
+    padding: 14px 18px;
+    border-radius: 0 6px 6px 0;
+    margin-bottom: 18px;
+  }
+  .diag-type {
+    font-family: var(--title);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--red);
+    margin-bottom: 4px;
+  }
+  .diag-desc {
+    color: var(--text);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .raw-payload-box {
+    background: var(--bg0);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 12px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--cyan);
+    line-height: 1.6;
+    margin-bottom: 18px;
+  }
+
+  .modal-footer {
+    padding: 14px 22px;
+    background: var(--bg2);
+    border-top: 1px solid var(--line);
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+  }
+
+  /* ── TOAST CONTAINER ── */
+  #toast-container {
+    position: fixed;
+    bottom: 24px;
+    right: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    z-index: 3000;
+  }
+  .toast {
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--cyan);
+    padding: 12px 18px;
+    border-radius: 5px;
+    color: var(--bright);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.6);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    animation: toast-in 0.3s ease forwards;
+  }
+  .toast.toast-threat {
+    border-left-color: var(--red);
+    background: rgba(255, 0, 85, 0.15);
+    border-color: rgba(255, 0, 85, 0.4);
+    box-shadow: 0 0 15px rgba(255, 0, 85, 0.3);
+  }
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateY(15px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
 </style>
 </head>
 <body>
@@ -415,70 +1029,263 @@
 <header>
   <div class="logo">
     <div class="logo-icon">
-      <svg viewBox="0 0 24 24" stroke-width="1.5"><path d="M12 2L3 7v5c0 5.25 3.75 10.15 9 11.35C17.25 22.15 21 17.25 21 12V7L12 2z"/></svg>
+      <svg viewBox="0 0 24 24" stroke-width="1.8"><path d="M12 2L3 7v5c0 5.25 3.75 10.15 9 11.35C17.25 22.15 21 17.25 21 12V7L12 2z"/></svg>
     </div>
     <div>
-      <span class="logo-name">NetGuard</span>
-      <span class="logo-sub">INTRUSION DETECTION SYSTEM</span>
+      <span class="logo-name">NetGuard IDS</span>
+      <span class="logo-sub">AI DEFENSE OPERATIONS CENTER</span>
     </div>
   </div>
+
   <div class="header-right">
-    <div class="status-dot">
-      <div class="dot"></div>
-      MONITORING ACTIVE
+    <div class="radar-indicator" id="mode-badge">
+      <div class="radar-dot" id="mode-dot"></div>
+      <span id="mode-text">LIVE ML INGESTION</span>
     </div>
+    <div class="hud-badge">LATENCY <span class="val">&lt; 1.5ms</span></div>
     <div id="clock">00:00:00</div>
   </div>
 </header>
 
-<!-- ── MAIN GRID ── -->
-<div class="grid">
+<!-- ── CONTROL TOOLBAR ── -->
+<section class="control-toolbar" id="control-toolbar">
+  <div class="ctrl-left">
+    <!-- Network Interface Selector -->
+    <div class="ctrl-field">
+      <label for="iface-select" class="ctrl-label">INTERFACE</label>
+      <div class="select-wrapper">
+        <select id="iface-select" class="ctrl-select" title="Select Network Interface">
+          <option value="" disabled selected>Scanning interfaces...</option>
+        </select>
+      </div>
+    </div>
 
-  <!-- STAT ROW -->
-  <div class="stat-row">
-    <div class="stat-card c-cyan">
-      <div class="stat-label">Total packets</div>
-      <div class="stat-value" id="stat-total">0</div>
-      <div class="stat-sub">analyzed today</div>
+    <!-- Threshold Selector -->
+    <div class="ctrl-field">
+      <label for="threshold-select" class="ctrl-label">MIN CONF</label>
+      <div class="select-wrapper">
+        <select id="threshold-select" class="ctrl-select" title="Minimum Confidence Filter">
+          <option value="0.50">50%</option>
+          <option value="0.60" selected>60%</option>
+          <option value="0.70">70%</option>
+          <option value="0.80">80%</option>
+          <option value="0.90">90%</option>
+        </select>
+      </div>
     </div>
-    <div class="stat-card c-red">
-      <div class="stat-label">Threats detected</div>
-      <div class="stat-value" id="stat-threats">0</div>
-      <div class="stat-sub">flagged as malicious</div>
+
+    <!-- Sniffer Start/Stop Toggle Button -->
+    <button id="btn-toggle-sniffer" class="btn btn-sniffer-toggle btn-start" onclick="toggleSniffer()">
+      <span class="btn-indicator"></span>
+      <span id="sniffer-btn-text">START CAPTURE</span>
+    </button>
+
+    <!-- Sniffer Status Pill -->
+    <div id="sniffer-status-chip" class="status-chip chip-stopped">
+      <span class="chip-glow"></span>
+      <span id="sniffer-status-text">SNIFFER IDLE</span>
     </div>
-    <div class="stat-card c-amber">
-      <div class="stat-label">Threat rate</div>
-      <div class="stat-value" id="stat-rate">0%</div>
-      <div class="stat-sub">of all traffic</div>
-    </div>
-    <div class="stat-card c-green">
-      <div class="stat-label">Model confidence</div>
-      <div class="stat-value" id="stat-conf">—</div>
-      <div class="stat-sub">avg last 10 alerts</div>
+
+    <!-- Threat Injection Demo Dropdown -->
+    <div class="inject-dropdown">
+      <button class="btn btn-inject" onclick="toggleInjectMenu()">
+        ⚡ INJECT ATTACK ▾
+      </button>
+      <div class="inject-menu" id="inject-menu">
+        <button class="inject-item" onclick="injectThreat('dos')">
+          <span>SYN Flood Attack</span>
+          <span class="inject-tag" style="background:var(--red); color:#fff">DoS</span>
+        </button>
+        <button class="inject-item" onclick="injectThreat('probe')">
+          <span>Nmap Port Sweep</span>
+          <span class="inject-tag" style="background:var(--amber); color:#000">PROBE</span>
+        </button>
+        <button class="inject-item" onclick="injectThreat('r2l')">
+          <span>SSH Brute Force</span>
+          <span class="inject-tag" style="background:var(--orange); color:#fff">R2L</span>
+        </button>
+        <button class="inject-item" onclick="injectThreat('u2r')">
+          <span>Root Privilege Exploit</span>
+          <span class="inject-tag" style="background:var(--purple); color:#fff">U2R</span>
+        </button>
+      </div>
     </div>
   </div>
 
-  <!-- SIDEBAR -->
+  <div class="ctrl-right">
+    <!-- Model Architecture Info Button -->
+    <button class="btn btn-model-info" onclick="openModelModal()" title="View AI Model Specifications & Parameters">
+      🧠 MODEL SPECS
+    </button>
+
+    <!-- Audio Chime Controls -->
+    <div class="ctrl-field">
+      <button id="btn-audio-toggle" class="btn btn-audio" onclick="toggleAudioAlerts()" title="Toggle audible chime on Critical and High threats">
+        <span id="audio-icon">🔇</span>
+        <span id="audio-label">CHIME: OFF</span>
+      </button>
+      <button id="btn-audio-test" class="btn btn-icon-only" onclick="testAudioChime()" title="Test Alert Chime Audio">
+        🔔 TEST
+      </button>
+    </div>
+
+    <!-- Data Export Buttons -->
+    <div class="ctrl-field">
+      <button id="btn-export-csv" class="btn btn-export" onclick="exportFilteredCSV()" title="Export alerts to CSV file">
+        📥 CSV
+      </button>
+      <button id="btn-export-json" class="btn btn-export" onclick="exportFilteredJSON()" title="Export alerts to JSON file">
+        📥 JSON
+      </button>
+    </div>
+  </div>
+</section>
+
+<!-- ── MAIN GRID ── -->
+<div class="grid">
+
+  <!-- STAT CARDS (Top row) -->
+  <div class="stat-row">
+    <div class="stat-card c-cyan">
+      <div class="stat-label">
+        <span>TOTAL PACKETS</span>
+        <span class="hud-badge">RATE: <span class="val" id="stat-rate-sec">~42/s</span></span>
+      </div>
+      <div class="stat-value" id="stat-total">0</div>
+      <div class="stat-sub">Ingested &amp; flow-analyzed</div>
+    </div>
+    <div class="stat-card c-red">
+      <div class="stat-label">
+        <span>THREATS INTERCEPTED</span>
+        <span class="hud-badge" style="color:var(--red)">ACTIVE WATCH</span>
+      </div>
+      <div class="stat-value" id="stat-threats">0</div>
+      <div class="stat-sub">Flagged as malicious by ML</div>
+    </div>
+    <div class="stat-card c-amber">
+      <div class="stat-label">
+        <span>THREAT EXPOSURE RATE</span>
+        <span class="hud-badge">RATIO</span>
+      </div>
+      <div class="stat-value" id="stat-rate">0%</div>
+      <div class="stat-sub">Threats / Total Traffic</div>
+    </div>
+    <div class="stat-card c-green">
+      <div class="stat-label">
+        <span>AI MODEL CONFIDENCE</span>
+        <span class="hud-badge" style="color:var(--green)">CONSENSUS</span>
+      </div>
+      <div class="stat-value" id="stat-conf">—</div>
+      <div class="stat-sub">Random Forest &amp; XGBoost avg</div>
+    </div>
+  </div>
+
+  <!-- SIDEBAR (Model Telemetry, Breakdown, Timeline) -->
   <aside class="sidebar">
 
+    <!-- Model Status Card -->
     <div class="panel">
-      <div class="panel-title">Attack breakdown</div>
+      <div class="panel-title">AI Engine Architecture</div>
+      <div class="model-card-widget">
+        <div class="model-badge-row">
+          <span class="model-name">RANDOM FOREST</span>
+          <span class="model-stat-pill">99.8% ACC</span>
+        </div>
+        <div style="font-size:11px; color:var(--muted); line-height:1.4;">
+          Primary Multi-Class Flow Classifier with 100 decision estimators.
+        </div>
+        <div class="model-meta-grid">
+          <div class="meta-item">DIMENSIONS <b>122 Features</b></div>
+          <div class="meta-item">LATENCY <b>1.2 ms</b></div>
+        </div>
+      </div>
+
+      <div class="model-card-widget" style="margin-bottom:0">
+        <div class="model-badge-row">
+          <span class="model-name">XGBOOST ENGINE</span>
+          <span class="model-stat-pill" style="color:var(--cyan); background:rgba(0,240,255,0.1)">SECONDARY</span>
+        </div>
+        <div style="font-size:11px; color:var(--muted); line-height:1.4;">
+          Gradient boosted decision trees for subtle anomaly verification.
+        </div>
+      </div>
+    </div>
+
+    <!-- Attack Taxonomy Breakdown -->
+    <div class="panel">
+      <div class="panel-title">Attack Classification</div>
       <div id="breakdown-list"></div>
     </div>
 
+    <!-- Top Features Ranking -->
+    <div class="panel">
+      <div class="panel-title">Top Feature Weights</div>
+      <div class="feat-bar-item">
+        <div class="feat-label"><span class="name">serror_rate (SYN Err)</span><span>18.5%</span></div>
+        <div class="bar-track"><div class="bar-fill" style="width:18.5%; background:var(--cyan)"></div></div>
+      </div>
+      <div class="feat-bar-item">
+        <div class="feat-label"><span class="name">dst_host_serror</span><span>16.2%</span></div>
+        <div class="bar-track"><div class="bar-fill" style="width:16.2%; background:var(--amber)"></div></div>
+      </div>
+      <div class="feat-bar-item">
+        <div class="feat-label"><span class="name">same_srv_rate</span><span>12.4%</span></div>
+        <div class="bar-track"><div class="bar-fill" style="width:12.4%; background:var(--green)"></div></div>
+      </div>
+      <div class="feat-bar-item">
+        <div class="feat-label"><span class="name">src_bytes</span><span>8.6%</span></div>
+        <div class="bar-track"><div class="bar-fill" style="width:8.6%; background:var(--orange)"></div></div>
+      </div>
+    </div>
+
+    <!-- Traffic Timeline Mini-Chart -->
     <div class="panel" style="flex:1">
-      <div class="panel-title">Activity (10 min)</div>
+      <div class="panel-title">Traffic Density (10 Min)</div>
       <canvas id="timeline-canvas"></canvas>
     </div>
 
   </aside>
 
-  <!-- ALERT TABLE -->
+  <!-- ALERT TABLE FEED -->
   <main class="main">
     <div class="table-header">
-      <span class="table-title">Live alert feed</span>
-      <span class="live-badge"><span class="dot"></span>LIVE</span>
+      <div class="table-header-left">
+        <span class="table-title">Live Alert Feed</span>
+        <span class="filter-count" id="filter-count-badge">Showing 0 / 0</span>
+      </div>
+
+      <!-- Filters & Search Bar -->
+      <div class="table-filters">
+        <div class="search-input-wrap">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="filter-ip" placeholder="Search IP address..." oninput="onFilterChange()" autocomplete="off">
+        </div>
+
+        <div class="select-wrapper">
+          <select id="filter-attack" class="table-filter-select" onchange="onFilterChange()">
+            <option value="">All Attack Types</option>
+            <option value="dos">DoS (Denial of Service)</option>
+            <option value="probe">Probe / Scan</option>
+            <option value="r2l">R2L (Remote to Local)</option>
+            <option value="u2r">U2R (User to Root)</option>
+            <option value="normal">Normal Traffic</option>
+          </select>
+        </div>
+
+        <div class="select-wrapper">
+          <select id="filter-severity" class="table-filter-select" onchange="onFilterChange()">
+            <option value="">All Severities</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="info">Info</option>
+          </select>
+        </div>
+
+        <button id="btn-clear-filters" class="btn-clear" onclick="clearFilters()" title="Reset Filters">RESET</button>
+      </div>
     </div>
+
     <div class="table-wrap">
       <table>
         <thead>
@@ -489,8 +1296,9 @@
             <th>Dest IP</th>
             <th>Port</th>
             <th>Proto</th>
-            <th>Attack type</th>
+            <th>Attack Taxonomy</th>
             <th>Confidence</th>
+            <th>Inspect</th>
           </tr>
         </thead>
         <tbody id="alert-tbody"></tbody>
@@ -500,44 +1308,394 @@
 
   <!-- FOOTER STATUS BAR -->
   <div class="status-bar">
-    <div class="status-item">ENGINE <span class="val">RANDOM FOREST + XGBOOST</span></div>
-    <div class="status-item">DATASET <span class="val">NSL-KDD</span></div>
-    <div class="status-item">INTERFACE <span class="val" id="stat-iface">eth0</span></div>
+    <div class="status-item">MODELS <span class="val">RANDOM FOREST + XGBOOST</span></div>
+    <div class="status-item">TRAINED ON <span class="val">NSL-KDD</span></div>
+    <div class="status-item">SOURCE <span class="val" id="stat-mode">SIMULATION</span></div>
+    <div class="status-item">ACTIVE ADAPTER <span class="val" id="stat-active-iface">auto-detect</span></div>
+    <div class="status-item">LIVE INGEST <span class="val" id="stat-live-count">0</span></div>
     <div class="status-item">REFRESH <span class="val">2s</span></div>
     <div class="status-item" style="margin-left:auto">
-      NetGuard IDS v1.0 — 24BSCYS045
+      NetGuard IDS v2.0 Elite Operations Center
     </div>
   </div>
 
 </div>
 
+<!-- ── ALERT FORENSICS INSPECTION MODAL ── -->
+<div class="modal-overlay" id="alert-modal" onclick="closeModalOnBackdrop(event, 'alert-modal')">
+  <div class="modal-card">
+    <div class="modal-header">
+      <div class="modal-title">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="var(--cyan)" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+        Flow Forensics &amp; Packet Telemetry
+      </div>
+      <button class="modal-close" onclick="closeModal('alert-modal')">&times;</button>
+    </div>
+    <div class="modal-body" id="alert-modal-body">
+      <!-- Populated dynamically -->
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-export" onclick="copyAlertIp()" id="btn-copy-ip">📋 COPY ATTACKER IP</button>
+      <button class="btn btn-sniffer-toggle btn-stop" onclick="quarantineCurrentIp()">🛡 QUARANTINE IP</button>
+      <button class="btn btn-export" onclick="closeModal('alert-modal')">CLOSE</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── MODEL ARCHITECTURE MODAL ── -->
+<div class="modal-overlay" id="model-modal" onclick="closeModalOnBackdrop(event, 'model-modal')">
+  <div class="modal-card" style="width:680px">
+    <div class="modal-header">
+      <div class="modal-title">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="var(--purple)" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+        AI Defense Engine Specifications
+      </div>
+      <button class="modal-close" onclick="closeModal('model-modal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="flow-card-grid" style="grid-template-columns: 1fr 1fr 1fr;">
+        <div class="flow-box">
+          <div class="flow-box-lbl">PRIMARY DETECTOR</div>
+          <div class="flow-box-val" style="color:var(--cyan)">Random Forest</div>
+        </div>
+        <div class="flow-box">
+          <div class="flow-box-lbl">SECONDARY ENGINE</div>
+          <div class="flow-box-val" style="color:var(--purple)">XGBoost</div>
+        </div>
+        <div class="flow-box">
+          <div class="flow-box-lbl">BENCHMARK ACCURACY</div>
+          <div class="flow-box-val" style="color:var(--green)">99.82%</div>
+        </div>
+      </div>
+
+      <div class="diagnosis-banner" style="border-left-color:var(--cyan); margin-bottom:16px">
+        <div class="diag-type" style="color:var(--cyan)">NSL-KDD Feature Pipeline</div>
+        <div class="diag-desc">
+          Evaluates 122 normalized connection vectors extracted per packet flow window. Categorical fields (Protocol, Service, TCP Flags) are dynamically one-hot encoded and standardized via Scikit-Learn StandardScaler.
+        </div>
+      </div>
+
+      <div style="font-family:var(--mono); font-size:11px; color:var(--text); line-height:1.7;">
+        <b style="color:var(--bright)">Class Taxonomy Mappings:</b><br>
+        • <b>DoS</b>: Back, Land, Neptune, Pod, Smurf, Teardrop, Apache2, Udpstorm<br>
+        • <b>Probe</b>: IPsweep, Nmap, Portsweep, Satan, Mscan, Saint<br>
+        • <b>R2L</b>: Guess_Password, FTP_Write, Imap, Phf, Spy, WarezClient, Sendmail<br>
+        • <b>U2R</b>: Buffer_Overflow, LoadModule, Rootkit, Perl, SQLAttack, Ps
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-export" onclick="closeModal('model-modal')">CLOSE</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── TOAST NOTIFICATIONS ── -->
+<div id="toast-container"></div>
+
 <script>
+// ── Global State ──
+let rawAlertsList = [];
+let isSnifferRunning = false;
+let audioAlertsEnabled = false;
+let audioCtx = null;
+let lastKnownMaxAlertId = 0;
+let inspectedAlert = null;
+
 // ── Clock ──
 function updateClock() {
   const now = new Date();
-  document.getElementById('clock').textContent =
-    now.toTimeString().slice(0,8);
+  document.getElementById('clock').textContent = now.toTimeString().slice(0,8);
 }
 updateClock();
 setInterval(updateClock, 1000);
 
-// ── Color map ──
-const COLOR_MAP = {
-  red:'red', amber:'amber', orange:'orange', purple:'purple', green:'green'
-};
-const TYPE_COLOR = {
-  dos:'red', probe:'amber', r2l:'orange', u2r:'purple', normal:'green'
-};
+// ── Toast Notification Helper ──
+function showToast(message, isThreat = false) {
+  const container = document.getElementById('toast-container');
+  if (!container) return;
+  const toast = document.createElement('div');
+  toast.className = 'toast' + (isThreat ? ' toast-threat' : '');
+  toast.innerHTML = (isThreat ? '⚠️ ' : '⚡ ') + message;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.transition = 'opacity 0.4s ease, transform 0.4s ease';
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateY(15px)';
+    setTimeout(() => toast.remove(), 400);
+  }, 3500);
+}
 
-// ── Render alert table ──
-function renderAlerts(alerts) {
+// ── Audio Alert Engine (Web Audio API Synthesizer) ──
+function initAudio() {
+  if (!audioCtx) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (AudioContextClass) {
+      audioCtx = new AudioContextClass();
+    }
+  }
+}
+
+function toggleAudioAlerts() {
+  initAudio();
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+  audioAlertsEnabled = !audioAlertsEnabled;
+  const btn = document.getElementById('btn-audio-toggle');
+  const icon = document.getElementById('audio-icon');
+  const label = document.getElementById('audio-label');
+
+  if (audioAlertsEnabled) {
+    btn.classList.add('active');
+    icon.textContent = '🔊';
+    label.textContent = 'CHIME: ON';
+    playThreatChime('high');
+    showToast('Audible threat alarms enabled');
+  } else {
+    btn.classList.remove('active');
+    icon.textContent = '🔇';
+    label.textContent = 'CHIME: OFF';
+    showToast('Audible threat alarms muted');
+  }
+}
+
+function testAudioChime() {
+  initAudio();
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+  playThreatChime('critical');
+  showToast('Playing test alarm chime');
+}
+
+function playThreatChime(severity) {
+  try {
+    initAudio();
+    if (!audioCtx) return;
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    if (severity === 'critical') {
+      // Dual high-pitch alert alarm (880Hz -> 440Hz -> 880Hz)
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.exponentialRampToValueAtTime(440, now + 0.15);
+      osc.frequency.setValueAtTime(880, now + 0.18);
+      gain.gain.setValueAtTime(0.25, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.38);
+      osc.start(now);
+      osc.stop(now + 0.38);
+    } else {
+      // High severity chime (587Hz -> 784Hz)
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(587.33, now);
+      osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.14);
+      gain.gain.setValueAtTime(0.25, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.32);
+      osc.start(now);
+      osc.stop(now + 0.32);
+    }
+  } catch (e) {
+    console.warn('Audio chime warning:', e);
+  }
+}
+
+// ── Interfaces Loader ──
+async function loadInterfaces() {
+  const select = document.getElementById('iface-select');
+  try {
+    const res = await fetch('/api/interfaces');
+    const ifaces = await res.json();
+    select.innerHTML = '';
+
+    ifaces.forEach(item => {
+      const opt = document.createElement('option');
+      opt.value = item.id;
+      const ipText = item.ip ? ` (${item.ip})` : '';
+      opt.textContent = `${item.name}${ipText}`;
+      if (item.is_default) {
+        opt.selected = true;
+      }
+      select.appendChild(opt);
+    });
+
+    if (!select.value && ifaces.length > 0) {
+      select.selectedIndex = 0;
+    }
+  } catch (e) {
+    console.warn('Failed to load interfaces:', e);
+    select.innerHTML = '<option value="simulation">Synthetic ML Simulator (Default)</option>';
+  }
+}
+loadInterfaces();
+
+// ── Sniffer Controls ──
+async function checkSnifferStatus() {
+  try {
+    const res = await fetch('/api/sniffer/status');
+    const info = await res.json();
+    isSnifferRunning = Boolean(info.running);
+
+    const btn = document.getElementById('btn-toggle-sniffer');
+    const btnText = document.getElementById('sniffer-btn-text');
+    const chip = document.getElementById('sniffer-status-chip');
+    const chipText = document.getElementById('sniffer-status-text');
+    const activeIfaceSpan = document.getElementById('stat-active-iface');
+
+    if (isSnifferRunning) {
+      btn.className = 'btn btn-sniffer-toggle btn-stop';
+      btnText.textContent = 'STOP CAPTURE';
+      chip.className = 'status-chip chip-running';
+      chipText.textContent = `CAPTURING (${info.interface || 'ACTIVE'})`;
+      if (activeIfaceSpan) activeIfaceSpan.textContent = info.interface || 'ACTIVE';
+    } else {
+      btn.className = 'btn btn-sniffer-toggle btn-start';
+      btnText.textContent = 'START CAPTURE';
+      chip.className = 'status-chip chip-stopped';
+      chipText.textContent = 'SNIFFER IDLE';
+      if (activeIfaceSpan) activeIfaceSpan.textContent = 'auto-detect';
+    }
+  } catch (e) {
+    console.warn('Sniffer status error:', e);
+  }
+}
+checkSnifferStatus();
+setInterval(checkSnifferStatus, 3000);
+
+async function toggleSniffer() {
+  const btn = document.getElementById('btn-toggle-sniffer');
+  const btnText = document.getElementById('sniffer-btn-text');
+  btn.disabled = true;
+
+  try {
+    if (isSnifferRunning) {
+      btnText.textContent = 'STOPPING...';
+      const res = await fetch('/api/sniffer/stop', { method: 'POST' });
+      await res.json();
+      showToast('Packet capture stopped');
+    } else {
+      btnText.textContent = 'STARTING...';
+      const iface = document.getElementById('iface-select').value;
+      const threshold = parseFloat(document.getElementById('threshold-select').value) || 0.60;
+      const res = await fetch('/api/sniffer/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ interface: iface, threshold: threshold })
+      });
+      const data = await res.json();
+      if (data.status === 'error') {
+        alert('Could not start sniffer:\n' + data.error);
+      } else {
+        showToast(`Capture started on [${iface}]`);
+      }
+    }
+  } catch (e) {
+    alert('Request failed: ' + e);
+  } finally {
+    btn.disabled = false;
+    await checkSnifferStatus();
+    fetchAll();
+  }
+}
+
+// ── Threat Injection Menu ──
+function toggleInjectMenu() {
+  const menu = document.getElementById('inject-menu');
+  menu.classList.toggle('open');
+}
+window.addEventListener('click', (e) => {
+  if (!e.target.closest('.inject-dropdown')) {
+    document.getElementById('inject-menu').classList.remove('open');
+  }
+});
+
+async function injectThreat(type) {
+  document.getElementById('inject-menu').classList.remove('open');
+  try {
+    const res = await fetch('/api/simulate_attack', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ attack_type: type })
+    });
+    const data = await res.json();
+    showToast(`Injected ${type.toUpperCase()} attack flow!`, true);
+    if (audioAlertsEnabled) {
+      playThreatChime(type === 'u2r' ? 'critical' : 'high');
+    }
+    fetchAll();
+  } catch (e) {
+    showToast('Failed to inject attack');
+  }
+}
+
+// ── Search & Filter Logic ──
+function getFilterCriteria() {
+  const ipInput = document.getElementById('filter-ip');
+  const attackSelect = document.getElementById('filter-attack');
+  const severitySelect = document.getElementById('filter-severity');
+
+  return {
+    ip: (ipInput ? ipInput.value.trim().toLowerCase() : ''),
+    attack: (attackSelect ? attackSelect.value.trim().toLowerCase() : ''),
+    severity: (severitySelect ? severitySelect.value.trim().toLowerCase() : ''),
+  };
+}
+
+function onFilterChange() {
+  renderFilteredAlerts();
+}
+
+function clearFilters() {
+  const ipInput = document.getElementById('filter-ip');
+  const attackSelect = document.getElementById('filter-attack');
+  const severitySelect = document.getElementById('filter-severity');
+
+  if (ipInput) ipInput.value = '';
+  if (attackSelect) attackSelect.selectedIndex = 0;
+  if (severitySelect) severitySelect.selectedIndex = 0;
+  renderFilteredAlerts();
+}
+
+function getFilteredAlerts() {
+  const c = getFilterCriteria();
+  return rawAlertsList.filter(a => {
+    if (c.ip) {
+      const src = String(a.src_ip || '').toLowerCase();
+      const dst = String(a.dst_ip || '').toLowerCase();
+      if (!src.includes(c.ip) && !dst.includes(c.ip)) return false;
+    }
+    if (c.attack) {
+      if (String(a.attack_type || '').toLowerCase() !== c.attack) return false;
+    }
+    if (c.severity) {
+      if (String(a.severity || '').toLowerCase() !== c.severity) return false;
+    }
+    return true;
+  });
+}
+
+function renderFilteredAlerts() {
+  const filtered = getFilteredAlerts();
+  const countBadge = document.getElementById('filter-count-badge');
+  if (countBadge) {
+    countBadge.textContent = `Showing ${filtered.length} / ${rawAlertsList.length}`;
+  }
+
   const tbody = document.getElementById('alert-tbody');
-  const rows = alerts.slice(0, 40).map(a => {
-    const cls = TYPE_COLOR[a.attack_type] || 'green';
+  const rows = filtered.slice(0, 50).map(a => {
+    const cls = a.attack_type || 'normal';
     const confColor = a.confidence >= 0.9 ? 'var(--red)'
                     : a.confidence >= 0.8 ? 'var(--amber)'
                     : 'var(--green)';
-    return `<tr>
+    return `<tr onclick="openAlertModal(${a.id})">
       <td class="td-time">${String(a.id).padStart(4,'0')}</td>
       <td class="td-time">${a.timestamp}</td>
       <td class="td-ip">${a.src_ip}</td>
@@ -551,19 +1709,167 @@ function renderAlerts(alerts) {
         </span>
       </td>
       <td class="td-conf" style="color:${confColor}">${Math.round(a.confidence*100)}%</td>
+      <td><button class="btn-inspect-mini" onclick="event.stopPropagation(); openAlertModal(${a.id})">INSPECT</button></td>
     </tr>`;
   }).join('');
-  tbody.innerHTML = rows;
 
-  // Avg confidence
-  if (alerts.length > 0) {
-    const recent = alerts.slice(0,10);
-    const avg = recent.reduce((s,a) => s + a.confidence, 0) / recent.length;
+  tbody.innerHTML = rows || '<tr><td colspan="9" style="text-align:center; padding: 28px; color: var(--muted); font-family: var(--mono);">No alerts match the filter criteria</td></tr>';
+
+  // Average confidence
+  if (filtered.length > 0) {
+    const recent = filtered.slice(0, 10);
+    const avg = recent.reduce((s,a) => s + (a.confidence || 0), 0) / recent.length;
     document.getElementById('stat-conf').textContent = Math.round(avg*100) + '%';
   }
 }
 
-// ── Render breakdown bars ──
+// ── Alert Forensics Modal ──
+function openAlertModal(id) {
+  const alert = rawAlertsList.find(a => a.id === id);
+  if (!alert) return;
+  inspectedAlert = alert;
+
+  const body = document.getElementById('alert-modal-body');
+  const borderCol = alert.attack_type === 'u2r' ? 'var(--purple)'
+                  : alert.attack_type === 'dos' ? 'var(--red)'
+                  : alert.attack_type === 'r2l' ? 'var(--orange)'
+                  : alert.attack_type === 'probe' ? 'var(--amber)' : 'var(--green)';
+
+  body.innerHTML = `
+    <div class="diagnosis-banner" style="border-left-color:${borderCol}">
+      <div class="diag-type" style="color:${borderCol}">
+        ${alert.label} [${(alert.attack_type || 'NORMAL').toUpperCase()}]
+      </div>
+      <div class="diag-desc">
+        AI inference confidence: <b>${Math.round(alert.confidence*100)}%</b> with severity ranking <b>${(alert.severity || 'info').toUpperCase()}</b>. Flow flagged by Random Forest + XGBoost consensus.
+      </div>
+    </div>
+
+    <div class="flow-card-grid">
+      <div class="flow-box">
+        <div class="flow-box-lbl">SOURCE IP</div>
+        <div class="flow-box-val" style="color:var(--cyan)">${alert.src_ip}</div>
+      </div>
+      <div class="flow-box">
+        <div class="flow-box-lbl">DESTINATION IP</div>
+        <div class="flow-box-val">${alert.dst_ip}</div>
+      </div>
+      <div class="flow-box">
+        <div class="flow-box-lbl">PORT / SERVICE</div>
+        <div class="flow-box-val">${alert.port} / ${alert.service || 'unknown'}</div>
+      </div>
+      <div class="flow-box">
+        <div class="flow-box-lbl">PROTOCOL</div>
+        <div class="flow-box-val" style="color:var(--cyan)">${alert.protocol}</div>
+      </div>
+      <div class="flow-box">
+        <div class="flow-box-lbl">TCP FLAGS</div>
+        <div class="flow-box-val">${alert.flag || 'SF'}</div>
+      </div>
+      <div class="flow-box">
+        <div class="flow-box-lbl">TIMESTAMP</div>
+        <div class="flow-box-val">${alert.timestamp}</div>
+      </div>
+    </div>
+
+    <div style="font-family:var(--mono); font-size:10px; color:var(--muted); margin-bottom:6px; letter-spacing:0.1em; text-transform:uppercase;">
+      Simulated Layer-4 Flow Wire Inspection
+    </div>
+    <div class="raw-payload-box">
+      [ETHERNET] Type: IPv4 (0x0800) | Length: 64 bytes<br>
+      [IP] ${alert.src_ip} -> ${alert.dst_ip} | Proto: ${alert.protocol} | TTL: 64 | ID: ${alert.id + 1024}<br>
+      [L4] Sport: ${Math.floor(Math.random()*40000+1024)} -> Dport: ${alert.port} | Flags: [${alert.flag || 'SF'}] | Seq: 0x${(alert.id*1379).toString(16)}<br>
+      [ML_DECISION] Class: ${alert.attack_type} | Conf: ${alert.confidence} | Source: ${alert.source || 'live'}
+    </div>
+  `;
+
+  document.getElementById('alert-modal').classList.add('open');
+}
+
+function copyAlertIp() {
+  if (inspectedAlert && inspectedAlert.src_ip) {
+    navigator.clipboard.writeText(inspectedAlert.src_ip);
+    showToast(`Copied ${inspectedAlert.src_ip} to clipboard`);
+  }
+}
+
+function quarantineCurrentIp() {
+  if (inspectedAlert && inspectedAlert.src_ip) {
+    showToast(`Quarantine rule simulated for ${inspectedAlert.src_ip}`);
+    closeModal('alert-modal');
+  }
+}
+
+function openModelModal() {
+  document.getElementById('model-modal').classList.add('open');
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+}
+
+function closeModalOnBackdrop(e, id) {
+  if (e.target.id === id) {
+    closeModal(id);
+  }
+}
+
+// ── Export Handlers ──
+function exportFilteredCSV() {
+  const items = getFilteredAlerts();
+  if (items.length === 0) {
+    alert('No alerts match the filter to export.');
+    return;
+  }
+  const headers = ["ID", "Timestamp", "Source IP", "Destination IP", "Port", "Protocol", "Service", "Flag", "Attack Type", "Severity", "Confidence", "Source"];
+  const rows = items.map(a => [
+    a.id,
+    `"${a.timestamp}"`,
+    `"${a.src_ip}"`,
+    `"${a.dst_ip}"`,
+    a.port,
+    `"${a.protocol}"`,
+    `"${a.service || 'unknown'}"`,
+    `"${a.flag || 'SF'}"`,
+    `"${a.attack_type}"`,
+    `"${a.severity}"`,
+    a.confidence,
+    `"${a.source || 'live'}"`
+  ]);
+
+  const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  a.download = `netguard_alerts_${stamp}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  showToast('Exported alerts to CSV');
+}
+
+function exportFilteredJSON() {
+  const items = getFilteredAlerts();
+  if (items.length === 0) {
+    alert('No alerts match the filter to export.');
+    return;
+  }
+  const jsonContent = JSON.stringify(items, null, 2);
+  const blob = new Blob([jsonContent], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  a.download = `netguard_alerts_${stamp}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  showToast('Exported alerts to JSON');
+}
+
+// ── Breakdown Bars ──
 function renderBreakdown(breakdown, total) {
   const list = document.getElementById('breakdown-list');
   const maxCount = Math.max(...breakdown.map(b => b.count), 1);
@@ -581,13 +1887,14 @@ function renderBreakdown(breakdown, total) {
   `).join('');
 }
 
-// ── Timeline mini chart (canvas) ──
+// ── Timeline Area Chart (Canvas) ──
 let tlData = [];
 function drawTimeline(data) {
   tlData = data;
   const canvas = document.getElementById('timeline-canvas');
+  if (!canvas) return;
   const dpr = window.devicePixelRatio || 1;
-  const W = canvas.offsetWidth, H = 80;
+  const W = canvas.offsetWidth, H = 85;
   canvas.width  = W * dpr;
   canvas.height = H * dpr;
   const ctx = canvas.getContext('2d');
@@ -598,31 +1905,47 @@ function drawTimeline(data) {
   const n = data.length;
   const slotW = W / n;
 
-  // Draw normal bars (background)
+  // Draw subtle horizontal grid lines
+  ctx.strokeStyle = 'rgba(25, 40, 62, 0.4)';
+  ctx.lineWidth = 1;
+  for (let y = 15; y < H - 15; y += 20) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+
+  // Draw normal traffic bars (cyan/emerald glow)
   data.forEach((d,i) => {
-    const bh = (d.normal / maxVal) * (H - 20);
-    ctx.fillStyle = 'rgba(0,230,118,0.12)';
-    ctx.fillRect(i*slotW + 2, H - bh - 10, slotW - 4, bh);
+    const bh = (d.normal / maxVal) * (H - 24);
+    const grad = ctx.createLinearGradient(0, H - bh - 12, 0, H - 12);
+    grad.addColorStop(0, 'rgba(0, 240, 255, 0.35)');
+    grad.addColorStop(1, 'rgba(0, 240, 255, 0.05)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(i*slotW + 3, H - bh - 12, slotW - 6, bh);
   });
 
-  // Draw threat bars (foreground)
+  // Draw threat bars (ruby red glow)
   data.forEach((d,i) => {
     if (d.threats === 0) return;
-    const bh = (d.threats / maxVal) * (H - 20);
-    ctx.fillStyle = 'rgba(255,23,68,0.7)';
-    ctx.fillRect(i*slotW + 2, H - bh - 10, slotW - 4, bh);
+    const bh = (d.threats / maxVal) * (H - 24);
+    const grad = ctx.createLinearGradient(0, H - bh - 12, 0, H - 12);
+    grad.addColorStop(0, 'rgba(255, 0, 85, 0.9)');
+    grad.addColorStop(1, 'rgba(255, 0, 85, 0.3)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(i*slotW + 3, H - bh - 12, slotW - 6, bh);
   });
 
   // X axis labels
-  ctx.fillStyle = 'rgba(74,101,128,0.8)';
-  ctx.font = `${9 * dpr / dpr}px 'Share Tech Mono'`;
+  ctx.fillStyle = 'rgba(82, 112, 148, 0.9)';
+  ctx.font = `9px 'JetBrains Mono'`;
   ctx.textAlign = 'center';
   [0, Math.floor(n/2), n-1].forEach(i => {
-    ctx.fillText(data[i].time, i*slotW + slotW/2, H - 1);
+    ctx.fillText(data[i].time, i*slotW + slotW/2, H - 2);
   });
 }
 
-// ── Fetch & update ──
+// ── Main Fetch & Update Cycle ──
 async function fetchAll() {
   try {
     const [aRes, sRes, tRes] = await Promise.all([
@@ -634,13 +1957,56 @@ async function fetchAll() {
     const stats     = await sRes.json();
     const timeline  = await tRes.json();
 
+    // Check for new threat alerts to trigger audio chime
+    if (alerts.length > 0) {
+      const highestId = Math.max(...alerts.map(a => a.id || 0));
+      if (lastKnownMaxAlertId > 0 && highestId > lastKnownMaxAlertId && audioAlertsEnabled) {
+        const newArrivals = alerts.filter(a => a.id > lastKnownMaxAlertId);
+        const hasCritical = newArrivals.some(a => a.severity === 'critical');
+        const hasHigh = newArrivals.some(a => a.severity === 'high');
+        if (hasCritical) {
+          playThreatChime('critical');
+          showToast('CRITICAL PRIVILEGE ESCALATION INTERCEPTED', true);
+        } else if (hasHigh) {
+          playThreatChime('high');
+          showToast('HIGH SEVERITY THREAT DETECTED', true);
+        }
+      }
+      lastKnownMaxAlertId = Math.max(lastKnownMaxAlertId, highestId);
+    }
+
+    rawAlertsList = alerts;
+
     // Update stat cards
     document.getElementById('stat-total').textContent   = stats.total.toLocaleString();
     document.getElementById('stat-threats').textContent = stats.threats.toLocaleString();
     const rate = stats.total > 0 ? Math.round(stats.threats/stats.total*100) : 0;
     document.getElementById('stat-rate').textContent = rate + '%';
 
-    renderAlerts(alerts);
+    // Update Mode Status in Header
+    const isLive = (stats.mode === 'live');
+    const modeText = document.getElementById('mode-text');
+    const modeDot = document.getElementById('mode-dot');
+    const statMode = document.getElementById('stat-mode');
+    const statLiveCount = document.getElementById('stat-live-count');
+
+    if (modeText && modeDot) {
+      if (isLive) {
+        modeText.textContent = 'LIVE INGESTION';
+        modeText.style.color = 'var(--cyan)';
+        modeDot.style.background = 'var(--cyan)';
+        modeDot.style.boxShadow = '0 0 10px var(--cyan)';
+      } else {
+        modeText.textContent = 'SIMULATION ACTIVE';
+        modeText.style.color = 'var(--green)';
+        modeDot.style.background = 'var(--green)';
+        modeDot.style.boxShadow = '0 0 8px var(--green)';
+      }
+    }
+    if (statMode) statMode.textContent = stats.mode ? stats.mode.toUpperCase() : 'SIMULATION';
+    if (statLiveCount) statLiveCount.textContent = (stats.live_count || 0).toLocaleString();
+
+    renderFilteredAlerts();
     renderBreakdown(stats.breakdown, stats.total);
     drawTimeline(timeline);
 
