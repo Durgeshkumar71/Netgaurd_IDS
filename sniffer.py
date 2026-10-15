@@ -99,10 +99,13 @@ def load_model(model_path=DEFAULT_MODEL_PATH,
 # ─────────────────────────────────────────────────────────────────
 #  FLOW TRACKER
 # ─────────────────────────────────────────────────────────────────
+MAX_TRACKER_BUFFER = 50000
+
 class FlowTracker:
     """
     Maintains a sliding buffer of packet metadata and calculates
     NSL-KDD compatible flow features when flushed.
+    Includes bounded buffer protection to prevent memory exhaustion (DoS).
     """
 
     def __init__(self, window=DEFAULT_WINDOW_SECONDS):
@@ -113,6 +116,11 @@ class FlowTracker:
 
     def add(self, pkt_meta: dict):
         with self.lock:
+            # Prevent unbounded memory growth under packet flood conditions
+            if len(self.packets) >= MAX_TRACKER_BUFFER:
+                # Discard oldest 10%
+                drop_count = max(1, len(self.packets) // 10)
+                del self.packets[:drop_count]
             self.packets.append(pkt_meta)
             self.total_captured += 1
 
@@ -220,41 +228,55 @@ tracker = FlowTracker()
 
 def packet_callback(pkt):
     """Extract Layer-3/4 packet metadata and hand off to tracker."""
-    if not pkt.haslayer(IP):
-        return
+    try:
+        if not pkt.haslayer(IP):
+            return
 
-    meta = {
-        "ts"   : time.time(),
-        "src"  : pkt[IP].src,
-        "dst"  : pkt[IP].dst,
-        "size" : len(pkt),
-        "proto": "tcp",
-        "sport": 0,
-        "dport": 0,
-        "flags": "SF",
-    }
+        meta = {
+            "ts"   : time.time(),
+            "src"  : str(pkt[IP].src),
+            "dst"  : str(pkt[IP].dst),
+            "size" : len(pkt),
+            "proto": "tcp",
+            "sport": 0,
+            "dport": 0,
+            "flags": "SF",
+        }
 
-    if pkt.haslayer(TCP):
-        meta["proto"] = "tcp"
-        meta["sport"] = pkt[TCP].sport
-        meta["dport"] = pkt[TCP].dport
-        f = pkt[TCP].flags
-        if f & 0x04:   meta["flags"] = "R"
-        elif f & 0x01: meta["flags"] = "F"
-        elif f & 0x02: meta["flags"] = "S"
-        else:          meta["flags"] = "SF"
+        if pkt.haslayer(TCP):
+            meta["proto"] = "tcp"
+            try:
+                meta["sport"] = int(pkt[TCP].sport)
+                meta["dport"] = int(pkt[TCP].dport)
+            except Exception:
+                pass
 
-    elif pkt.haslayer(UDP):
-        meta["proto"] = "udp"
-        meta["sport"] = pkt[UDP].sport
-        meta["dport"] = pkt[UDP].dport
-        meta["flags"] = "SF"
+            try:
+                f = int(pkt[TCP].flags)
+                if f & 0x04:   meta["flags"] = "R"
+                elif f & 0x01: meta["flags"] = "F"
+                elif f & 0x02: meta["flags"] = "S"
+                else:          meta["flags"] = "SF"
+            except Exception:
+                meta["flags"] = "SF"
 
-    elif pkt.haslayer(ICMP):
-        meta["proto"] = "icmp"
-        meta["flags"] = "SF"
+        elif pkt.haslayer(UDP):
+            meta["proto"] = "udp"
+            try:
+                meta["sport"] = int(pkt[UDP].sport)
+                meta["dport"] = int(pkt[UDP].dport)
+            except Exception:
+                pass
+            meta["flags"] = "SF"
 
-    tracker.add(meta)
+        elif pkt.haslayer(ICMP):
+            meta["proto"] = "icmp"
+            meta["flags"] = "SF"
+
+        tracker.add(meta)
+    except Exception:
+        # Never let an unhandled packet structure crash the sniffer loop
+        pass
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -333,10 +355,12 @@ def inference_loop(model, scaler, label_encoder, feature_names,
                 alert_popup(label, sample["src_ip"], confidence, sample["port"])
 
 
+_ingest_session = requests.Session()
+
 def push_to_dashboard(alert: dict, dashboard_url: str):
-    """POST alert JSON payload to Flask dashboard /api/ingest."""
+    """POST alert JSON payload to Flask dashboard /api/ingest using pooled HTTP session."""
     try:
-        requests.post(dashboard_url, json=alert, timeout=1.5)
+        _ingest_session.post(dashboard_url, json=alert, timeout=1.5)
     except Exception:
         # Dashboard not running or unreachable — continue sniffing smoothly
         pass

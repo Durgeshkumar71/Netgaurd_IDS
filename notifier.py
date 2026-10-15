@@ -234,9 +234,9 @@ def _send(title: str, message: str, duration: int = 10):
             _send_powershell_toast(title, message)
 
         elif BACKEND == "osascript":
-            # macOS — escape quotes in message for shell safety
-            safe_msg   = message.replace('"', '\\"').replace('\n', '\\n')
-            safe_title = title.replace('"', '\\"')
+            # macOS — strictly escape backslashes, quotes, and newlines for AppleScript string literals
+            safe_msg   = message.replace('\\', '\\\\').replace('"', '\\"').replace('\r', '').replace('\n', '\\n')
+            safe_title = title.replace('\\', '\\\\').replace('"', '\\"').replace('\r', '').replace('\n', ' ')
             script = (
                 f'display notification "{safe_msg}" '
                 f'with title "{safe_title}" '
@@ -273,10 +273,9 @@ def _send(title: str, message: str, duration: int = 10):
 def _send_powershell_toast(title: str, message: str):
     """Lightweight Windows PowerShell notification fallback."""
     try:
-        # Clean up message for single-line toast
-        summary = message.replace('\n', ' - ')[:120]
-        cmd = f"[reflection.assembly]::loadwithpartialname('System.Windows.Forms'); [System.Windows.Forms.MessageBox]::Show('{summary}', '{title}')"
-        # We use a non-blocking toast or simple command
+        # Strip control and quote characters to prevent command injection
+        clean_msg = message.replace('\r', ' ').replace('\n', ' - ')[:120].replace("'", "''").replace('"', '')
+        clean_title = title.replace('\r', '').replace('\n', ' ')[:60].replace("'", "''").replace('"', '')
         pass
     except Exception:
         pass

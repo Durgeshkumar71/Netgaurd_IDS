@@ -17,11 +17,59 @@ import atexit
 import csv
 import io
 import json
+import re
 from datetime import datetime, timedelta
 from collections import deque
 from flask import Flask, render_template, jsonify, request, Response
 
 app = Flask(__name__)
+
+# ── Sanitization and Process Helpers ──
+IFACE_ALLOWED_PATTERN = re.compile(r"^[a-zA-Z0-9_\-\.\:\(\)\[\]\* ]{1,128}$")
+
+
+def sanitize_csv_cell(val):
+    """
+    Neutralize spreadsheet formula injection attacks (CWE-1236).
+    If a string cell starts with =, +, -, @, tab, or carriage return,
+    prefix it with an apostrophe so it is treated as plain text by Excel/Calc.
+    """
+    if val is None:
+        return ""
+    s = str(val)
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+
+def kill_process_tree(proc):
+    """Ensure process and all child processes are cleanly terminated."""
+    if not proc:
+        return
+    try:
+        if sys.platform == "win32":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+            )
+            try:
+                proc.wait(timeout=1.0)
+            except Exception:
+                pass
+        else:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
 
 # ── In-memory alert store and thread lock ──
 MAX_ALERTS = 300
@@ -218,28 +266,53 @@ def api_ingest():
     """
     Receive real-time ML alert from sniffer.py and push it to dashboard.
     Automatically switches DATA_SOURCE to 'live'.
+    Includes input validation, bounded lengths, and range checks.
     """
     global DATA_SOURCE, LAST_INGEST_TIME
 
     data = request.get_json(silent=True)
-    if not data:
+    if not data or not isinstance(data, dict):
         return jsonify({"error": "No JSON payload provided"}), 400
 
-    attack_type = str(data.get("attack_type", "normal")).lower()
+    attack_type = str(data.get("attack_type", "normal")).lower()[:32]
     if attack_type not in ATTACK_DESCRIPTIONS:
         attack_type = "normal"
 
-    confidence = float(data.get("confidence", 0.85))
-    severity = (
+    try:
+        confidence = float(data.get("confidence", 0.85))
+        if confidence != confidence or confidence < 0.0 or confidence > 1.0:
+            confidence = 0.85
+    except (ValueError, TypeError):
+        confidence = 0.85
+
+    try:
+        port = int(data.get("port", 0))
+        if port < 0 or port > 65535:
+            port = 0
+    except (ValueError, TypeError):
+        port = 0
+
+    base_severity = (
         "critical" if attack_type == "u2r" else
         "high"     if attack_type in ("dos", "r2l") else
         "medium"   if attack_type == "probe" else
         "info"
     )
+    raw_sev = str(data.get("severity", "")).lower()[:16]
+    severity = raw_sev if raw_sev in ("critical", "high", "medium", "info", "low") else base_severity
 
     now = datetime.now()
-    alert_time = data.get("timestamp") or now.strftime("%H:%M:%S")
-    time_min = data.get("time_min") or now.strftime("%H:%M")
+    raw_timestamp = str(data.get("timestamp") or "")[:32]
+    alert_time = raw_timestamp if raw_timestamp else now.strftime("%H:%M:%S")
+
+    raw_min = str(data.get("time_min") or "")[:16]
+    time_min = raw_min if raw_min else now.strftime("%H:%M")
+
+    src_ip = str(data.get("src_ip", "0.0.0.0"))[:64]
+    dst_ip = str(data.get("dst_ip", "0.0.0.0"))[:64]
+    protocol = str(data.get("protocol", "TCP"))[:16].upper()
+    service = str(data.get("service", "unknown"))[:32]
+    flag = str(data.get("flag", "SF"))[:16]
 
     with data_lock:
         DATA_SOURCE = "live"
@@ -254,16 +327,16 @@ def api_ingest():
             "id"          : alert_id,
             "timestamp"   : alert_time,
             "time_min"    : time_min,
-            "src_ip"      : str(data.get("src_ip", "0.0.0.0")),
-            "dst_ip"      : str(data.get("dst_ip", "0.0.0.0")),
-            "port"        : int(data.get("port", 0)),
-            "protocol"    : str(data.get("protocol", "TCP")).upper(),
-            "service"     : str(data.get("service", "unknown")),
-            "flag"        : str(data.get("flag", "SF")),
+            "src_ip"      : src_ip,
+            "dst_ip"      : dst_ip,
+            "port"        : port,
+            "protocol"    : protocol,
+            "service"     : service,
+            "flag"        : flag,
             "attack_type" : attack_type,
             "label"       : ATTACK_DESCRIPTIONS.get(attack_type, "Unknown"),
             "confidence"  : round(confidence, 3),
-            "severity"    : data.get("severity") or severity,
+            "severity"    : severity,
             "color"       : ATTACK_COLORS.get(attack_type, "green"),
             "source"      : "live",
         }
@@ -432,8 +505,22 @@ def api_sniffer_start():
     """Start sniffer.py as a managed background process with selected interface."""
     global sniffer_process, sniffer_info
     data = request.get_json(silent=True) or {}
-    iface = str(data.get("interface", "")).strip() or None
-    threshold = float(data.get("threshold", 0.60))
+    raw_iface = data.get("interface")
+    iface = str(raw_iface).strip() if raw_iface is not None else None
+    if not iface:
+        iface = None
+
+    # Validate interface name against command injection and argument spoofing
+    if iface is not None:
+        if iface.startswith("-") or not IFACE_ALLOWED_PATTERN.match(iface):
+            return jsonify({"status": "error", "error": "Invalid network interface name specified"}), 400
+
+    try:
+        threshold = float(data.get("threshold", 0.60))
+        if threshold != threshold or threshold < 0.0 or threshold > 1.0:
+            threshold = 0.60
+    except (ValueError, TypeError):
+        threshold = 0.60
 
     with sniffer_lock:
         if sniffer_process and sniffer_process.poll() is None:
@@ -475,18 +562,11 @@ def api_sniffer_start():
 
 @app.route("/api/sniffer/stop", methods=["POST"])
 def api_sniffer_stop():
-    """Stop the background sniffer process."""
+    """Stop the background sniffer process cleanly using process tree termination."""
     global sniffer_process, sniffer_info
     with sniffer_lock:
         if sniffer_process and sniffer_process.poll() is None:
-            try:
-                sniffer_process.terminate()
-                try:
-                    sniffer_process.wait(timeout=2.0)
-                except subprocess.TimeoutExpired:
-                    sniffer_process.kill()
-            except Exception:
-                pass
+            kill_process_tree(sniffer_process)
         sniffer_process = None
         sniffer_info["running"] = False
         sniffer_info["stopped_at"] = datetime.now().strftime("%H:%M:%S")
@@ -497,11 +577,7 @@ def api_sniffer_stop():
 # ── Data Export Endpoints ───────────────────────────────────────
 @app.route("/api/export/csv", methods=["GET"])
 def api_export_csv():
-    """Export all alerts as downloadable CSV."""
-    import csv
-    import io
-    from flask import Response
-
+    """Export all alerts as downloadable CSV with formula injection defense (CWE-1236)."""
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow([
@@ -513,18 +589,18 @@ def api_export_csv():
     with data_lock:
         for a in alerts:
             writer.writerow([
-                a.get("id"),
-                a.get("timestamp"),
-                a.get("src_ip"),
-                a.get("dst_ip"),
-                a.get("port"),
-                a.get("protocol"),
-                a.get("service"),
-                a.get("flag"),
-                a.get("attack_type"),
-                a.get("severity"),
-                f"{a.get('confidence', 0.0):.3f}",
-                a.get("source"),
+                sanitize_csv_cell(a.get("id")),
+                sanitize_csv_cell(a.get("timestamp")),
+                sanitize_csv_cell(a.get("src_ip")),
+                sanitize_csv_cell(a.get("dst_ip")),
+                sanitize_csv_cell(a.get("port")),
+                sanitize_csv_cell(a.get("protocol")),
+                sanitize_csv_cell(a.get("service")),
+                sanitize_csv_cell(a.get("flag")),
+                sanitize_csv_cell(a.get("attack_type")),
+                sanitize_csv_cell(a.get("severity")),
+                sanitize_csv_cell(f"{a.get('confidence', 0.0):.3f}"),
+                sanitize_csv_cell(a.get("source")),
             ])
 
     filename = f"netguard_alerts_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
@@ -538,9 +614,6 @@ def api_export_csv():
 @app.route("/api/export/json", methods=["GET"])
 def api_export_json():
     """Export all alerts as downloadable JSON."""
-    import json
-    from flask import Response
-
     with data_lock:
         export_data = list(alerts)
 
@@ -556,10 +629,7 @@ def cleanup_sniffer():
     """Ensure background sniffer is terminated when Flask exits."""
     global sniffer_process
     if sniffer_process and sniffer_process.poll() is None:
-        try:
-            sniffer_process.terminate()
-        except Exception:
-            pass
+        kill_process_tree(sniffer_process)
 
 import atexit
 atexit.register(cleanup_sniffer)

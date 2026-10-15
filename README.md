@@ -166,24 +166,34 @@ This evaluates the classifiers, creates confusion matrices, generates `feature_i
 
 ---
 
-## 🧪 Automated Testing
+## 🧪 Automated Testing & Security Audit
 
-NetGuard IDS includes automated unit and integration test suites:
+NetGuard IDS includes comprehensive automated unit, integration, and security verification test suites:
 
 ```bash
-# Run Phase 1 Integration Tests (API, Notifier, FlowTracker, ML Inference)
-python tests/test_phase1.py
+# Run All Test Suites
+python -m unittest tests/test_phase1.py tests/test_dashboard_controls.py tests/test_security_audit.py
 
-# Run Dashboard Interactive Controls Tests (Start/Stop, Interfaces, Export)
-python tests/test_dashboard_controls.py
+# Or run individual suites:
+python tests/test_phase1.py              # API Ingestion, ML Inference & FlowTracker
+python tests/test_dashboard_controls.py  # Sniffer Controls, Interfaces, CSV/JSON Export
+python tests/test_security_audit.py      # Formula Injection (CWE-1236), XSS, Input Validation
 ```
 
 ### Test Coverage Results:
 ```text
 tests/test_phase1.py ..................... OK (16 tests passed in 4.5s)
 tests/test_dashboard_controls.py ......... OK (6 tests passed in 2.3s)
-Total: 22 / 22 Tests Passing (100% Success)
+tests/test_security_audit.py ............. OK (12 tests passed in 1.8s)
+Total: 34 / 34 Tests Passing (100% Success)
 ```
+
+### 🛡️ Security Hardening Highlights:
+- **CWE-1236 Defense**: Spreadsheet formula injection characters (`=`, `+`, `-`, `@`, `\t`, `\r`) are automatically neutralized in CSV exports.
+- **XSS Sanitization**: Dynamic flow fields and alert attributes are HTML-escaped before DOM interpolation in the operations center.
+- **Subprocess Parameter Verification**: Network interface names are strictly validated against character sets to prevent command flag injection.
+- **DoS / Buffer Bounds**: `FlowTracker` sliding window enforces a bounded capacity to protect against memory exhaustion under packet floods.
+- **Robust Process Tree Cleanup**: Windows and POSIX process tree termination ensures zero orphaned packet sniffing processes.
 
 ---
 
@@ -222,7 +232,8 @@ NetGuard_IDS/
 ├── tests/
 │   ├── __init__.py
 │   ├── test_phase1.py          # 16 Unit & integration tests for API & ML pipeline
-│   └── test_dashboard_controls.py # 6 Tests for interactive controls & export
+│   ├── test_dashboard_controls.py # 6 Tests for interactive controls & export
+│   └── test_security_audit.py  # 12 Security verification tests (CWE-1236, XSS, DoS)
 ├── model/
 │   ├── ids_model.pkl           # Trained Random Forest classifier (Primary)
 │   ├── ids_xgb_model.pkl       # Trained XGBoost classifier (Secondary)

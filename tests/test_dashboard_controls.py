@@ -73,6 +73,13 @@ class TestDashboardControls(unittest.TestCase):
             stats["u2r"] = 1
             stats["live_count"] = 2
 
+    def tearDown(self):
+        """Ensure any started sniffer process is stopped after test."""
+        try:
+            self.client.post("/api/sniffer/stop")
+        except Exception:
+            pass
+
     def test_interfaces_endpoint(self):
         """Verify /api/interfaces returns a list of network interfaces."""
         res = self.client.get("/api/interfaces")

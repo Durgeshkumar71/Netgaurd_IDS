@@ -1393,6 +1393,26 @@
 <div id="toast-container"></div>
 
 <script>
+// ── Security Sanitization Helpers (XSS & CSV Formula Injection Protection) ──
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeCsv(val) {
+  if (val === null || val === undefined) return '""';
+  let s = String(val);
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = "'" + s;
+  }
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+
 // ── Global State ──
 let rawAlertsList = [];
 let isSnifferRunning = false;
@@ -1691,25 +1711,28 @@ function renderFilteredAlerts() {
 
   const tbody = document.getElementById('alert-tbody');
   const rows = filtered.slice(0, 50).map(a => {
-    const cls = a.attack_type || 'normal';
-    const confColor = a.confidence >= 0.9 ? 'var(--red)'
-                    : a.confidence >= 0.8 ? 'var(--amber)'
+    const rawCls = String(a.attack_type || 'normal').toLowerCase();
+    const cls = ['dos', 'probe', 'r2l', 'u2r', 'normal'].includes(rawCls) ? rawCls : 'normal';
+    const conf = typeof a.confidence === 'number' ? a.confidence : parseFloat(a.confidence) || 0;
+    const confColor = conf >= 0.9 ? 'var(--red)'
+                    : conf >= 0.8 ? 'var(--amber)'
                     : 'var(--green)';
-    return `<tr onclick="openAlertModal(${a.id})">
-      <td class="td-time">${String(a.id).padStart(4,'0')}</td>
-      <td class="td-time">${a.timestamp}</td>
-      <td class="td-ip">${a.src_ip}</td>
-      <td class="td-ip">${a.dst_ip}</td>
-      <td class="td-proto">${a.port}</td>
-      <td class="td-proto">${a.protocol}</td>
+    const safeId = parseInt(a.id, 10) || 0;
+    return `<tr onclick="openAlertModal(${safeId})">
+      <td class="td-time">${String(safeId).padStart(4,'0')}</td>
+      <td class="td-time">${escapeHtml(a.timestamp)}</td>
+      <td class="td-ip">${escapeHtml(a.src_ip)}</td>
+      <td class="td-ip">${escapeHtml(a.dst_ip)}</td>
+      <td class="td-proto">${escapeHtml(a.port)}</td>
+      <td class="td-proto">${escapeHtml(a.protocol)}</td>
       <td>
         <span class="badge badge-${cls}">
           <span class="badge-dot" style="background:var(--${cls})"></span>
-          ${a.label}
+          ${escapeHtml(a.label)}
         </span>
       </td>
-      <td class="td-conf" style="color:${confColor}">${Math.round(a.confidence*100)}%</td>
-      <td><button class="btn-inspect-mini" onclick="event.stopPropagation(); openAlertModal(${a.id})">INSPECT</button></td>
+      <td class="td-conf" style="color:${confColor}">${Math.round(conf*100)}%</td>
+      <td><button class="btn-inspect-mini" onclick="event.stopPropagation(); openAlertModal(${safeId})">INSPECT</button></td>
     </tr>`;
   }).join('');
 
@@ -1730,45 +1753,50 @@ function openAlertModal(id) {
   inspectedAlert = alert;
 
   const body = document.getElementById('alert-modal-body');
-  const borderCol = alert.attack_type === 'u2r' ? 'var(--purple)'
-                  : alert.attack_type === 'dos' ? 'var(--red)'
-                  : alert.attack_type === 'r2l' ? 'var(--orange)'
-                  : alert.attack_type === 'probe' ? 'var(--amber)' : 'var(--green)';
+  const rawType = String(alert.attack_type || 'normal').toLowerCase();
+  const safeType = ['dos', 'probe', 'r2l', 'u2r', 'normal'].includes(rawType) ? rawType : 'normal';
+  const borderCol = safeType === 'u2r' ? 'var(--purple)'
+                  : safeType === 'dos' ? 'var(--red)'
+                  : safeType === 'r2l' ? 'var(--orange)'
+                  : safeType === 'probe' ? 'var(--amber)' : 'var(--green)';
+
+  const conf = typeof alert.confidence === 'number' ? alert.confidence : parseFloat(alert.confidence) || 0;
+  const safeId = parseInt(alert.id, 10) || 0;
 
   body.innerHTML = `
     <div class="diagnosis-banner" style="border-left-color:${borderCol}">
       <div class="diag-type" style="color:${borderCol}">
-        ${alert.label} [${(alert.attack_type || 'NORMAL').toUpperCase()}]
+        ${escapeHtml(alert.label)} [${escapeHtml(safeType.toUpperCase())}]
       </div>
       <div class="diag-desc">
-        AI inference confidence: <b>${Math.round(alert.confidence*100)}%</b> with severity ranking <b>${(alert.severity || 'info').toUpperCase()}</b>. Flow flagged by Random Forest + XGBoost consensus.
+        AI inference confidence: <b>${Math.round(conf*100)}%</b> with severity ranking <b>${escapeHtml((alert.severity || 'info').toUpperCase())}</b>. Flow flagged by Random Forest + XGBoost consensus.
       </div>
     </div>
 
     <div class="flow-card-grid">
       <div class="flow-box">
         <div class="flow-box-lbl">SOURCE IP</div>
-        <div class="flow-box-val" style="color:var(--cyan)">${alert.src_ip}</div>
+        <div class="flow-box-val" style="color:var(--cyan)">${escapeHtml(alert.src_ip)}</div>
       </div>
       <div class="flow-box">
         <div class="flow-box-lbl">DESTINATION IP</div>
-        <div class="flow-box-val">${alert.dst_ip}</div>
+        <div class="flow-box-val">${escapeHtml(alert.dst_ip)}</div>
       </div>
       <div class="flow-box">
         <div class="flow-box-lbl">PORT / SERVICE</div>
-        <div class="flow-box-val">${alert.port} / ${alert.service || 'unknown'}</div>
+        <div class="flow-box-val">${escapeHtml(alert.port)} / ${escapeHtml(alert.service || 'unknown')}</div>
       </div>
       <div class="flow-box">
         <div class="flow-box-lbl">PROTOCOL</div>
-        <div class="flow-box-val" style="color:var(--cyan)">${alert.protocol}</div>
+        <div class="flow-box-val" style="color:var(--cyan)">${escapeHtml(alert.protocol)}</div>
       </div>
       <div class="flow-box">
         <div class="flow-box-lbl">TCP FLAGS</div>
-        <div class="flow-box-val">${alert.flag || 'SF'}</div>
+        <div class="flow-box-val">${escapeHtml(alert.flag || 'SF')}</div>
       </div>
       <div class="flow-box">
         <div class="flow-box-lbl">TIMESTAMP</div>
-        <div class="flow-box-val">${alert.timestamp}</div>
+        <div class="flow-box-val">${escapeHtml(alert.timestamp)}</div>
       </div>
     </div>
 
@@ -1777,9 +1805,9 @@ function openAlertModal(id) {
     </div>
     <div class="raw-payload-box">
       [ETHERNET] Type: IPv4 (0x0800) | Length: 64 bytes<br>
-      [IP] ${alert.src_ip} -> ${alert.dst_ip} | Proto: ${alert.protocol} | TTL: 64 | ID: ${alert.id + 1024}<br>
-      [L4] Sport: ${Math.floor(Math.random()*40000+1024)} -> Dport: ${alert.port} | Flags: [${alert.flag || 'SF'}] | Seq: 0x${(alert.id*1379).toString(16)}<br>
-      [ML_DECISION] Class: ${alert.attack_type} | Conf: ${alert.confidence} | Source: ${alert.source || 'live'}
+      [IP] ${escapeHtml(alert.src_ip)} -&gt; ${escapeHtml(alert.dst_ip)} | Proto: ${escapeHtml(alert.protocol)} | TTL: 64 | ID: ${safeId + 1024}<br>
+      [L4] Sport: ${Math.floor(Math.random()*40000+1024)} -&gt; Dport: ${escapeHtml(alert.port)} | Flags: [${escapeHtml(alert.flag || 'SF')}] | Seq: 0x${(safeId*1379).toString(16)}<br>
+      [ML_DECISION] Class: ${escapeHtml(safeType)} | Conf: ${conf.toFixed(3)} | Source: ${escapeHtml(alert.source || 'live')}
     </div>
   `;
 
@@ -1823,18 +1851,18 @@ function exportFilteredCSV() {
   }
   const headers = ["ID", "Timestamp", "Source IP", "Destination IP", "Port", "Protocol", "Service", "Flag", "Attack Type", "Severity", "Confidence", "Source"];
   const rows = items.map(a => [
-    a.id,
-    `"${a.timestamp}"`,
-    `"${a.src_ip}"`,
-    `"${a.dst_ip}"`,
-    a.port,
-    `"${a.protocol}"`,
-    `"${a.service || 'unknown'}"`,
-    `"${a.flag || 'SF'}"`,
-    `"${a.attack_type}"`,
-    `"${a.severity}"`,
-    a.confidence,
-    `"${a.source || 'live'}"`
+    sanitizeCsv(a.id),
+    sanitizeCsv(a.timestamp),
+    sanitizeCsv(a.src_ip),
+    sanitizeCsv(a.dst_ip),
+    sanitizeCsv(a.port),
+    sanitizeCsv(a.protocol),
+    sanitizeCsv(a.service || 'unknown'),
+    sanitizeCsv(a.flag || 'SF'),
+    sanitizeCsv(a.attack_type),
+    sanitizeCsv(a.severity),
+    sanitizeCsv(a.confidence),
+    sanitizeCsv(a.source || 'live')
   ]);
 
   const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');

@@ -367,5 +367,5 @@ if __name__ == "__main__":
 
     print("=" * 50)
     print("  NetGuard IDS — training complete!")
-    print("  Next step: run capture/sniffer.py for live detection")
+    print("  Next step: run sniffer.py for live detection")
     print("=" * 50)
